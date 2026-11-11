@@ -107,8 +107,8 @@ useful. On the Pi the gap is 1.8x, on the M2 2.3x, and on the i5 3.7x.
 ### What else the full line-up says
 
 The whole lab was measured, not just its fastest member, because a comparison
-against a cherry-picked kernel is not a comparison. The spread is small and the
-ranking is the same on all three machines:
+against a cherry-picked kernel is not a comparison. The pattern holds on all
+three machines:
 
 - A2 standard: the `a2s*` frame-tiled kernels run 1.54-1.75% on the M2 and
   4.93-5.61% on the Pi, and the `a2p*` family runs 1.74-1.88% and 5.32-5.55%.
