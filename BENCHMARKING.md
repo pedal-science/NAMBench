@@ -145,7 +145,14 @@ and names the fix; take it, and convert that run by hand with
 
 The line-up is `a2_fast` — the reference — against `a2_planar`, the
 NEON kernels proposed to Core in
-[PR #313](https://github.com/sdatkinson/NeuralAmpModelerCore/pull/313). The
+[PR #313](https://github.com/sdatkinson/NeuralAmpModelerCore/pull/313).
+
+The portable driver can also carry `a2_rs`, NeuralAmpModeler-rs, when it was
+built with `-DNAMBENCH_BUILD_RS=ON` (opt-in: it needs Rust 1.99+). It is a whole
+engine, not a lab, so it has no kernel table and no flag — it is measured once
+per submodel in the same process, against the same model and audio.
+[README.md](README.md#the-rust-engine) has the build command and the two
+boundaries that make the number mean what it says. The
 planar checkout is pinned to the head of that draft PR rather than to a copy of
 it, so the number and the proposal cannot drift apart.
 

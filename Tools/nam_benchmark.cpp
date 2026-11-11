@@ -60,6 +60,9 @@ NB_DECLARE_KERNEL_LAB(nb_a32)
 NB_DECLARE_VARIANT(nb_x64)
 NB_DECLARE_KERNEL_LAB(nb_x64)
 #endif
+#if defined(NAMBENCH_HAVE_RS)
+NB_DECLARE_VARIANT(nb_rs)
+#endif
 }
 
 namespace
@@ -169,6 +172,7 @@ const char* engine_name(NbEngine engine)
     case NbEnginePlanar: return "a2_planar";
     case NbEngineA32: return "a32";
     case NbEngineX64: return "x64";
+    case NbEngineRs: return "a2_rs";
     case NbEngineUnknown: break;
   }
   return "unknown";
@@ -215,6 +219,8 @@ int main(int argc, char** argv)
       "  --full <list>            full-lab kernels, same format\n"
       "  --a32 <list>             a32-lab kernels (ARMv7), same format\n"
       "  --x64 <list>             x64-lab kernels (AVX2), same format\n"
+      "                           a2_rs (NeuralAmpModeler-rs) is in the line-up\n"
+      "                           whenever the build has it; there is no switch\n"
       "  --list-slim/--list-full  print a kernel table and exit\n"
       "  --list-a32               print the a32 kernel table and exit\n"
       "  --list-x64               print the x64 kernel table and exit\n"
@@ -282,6 +288,16 @@ int main(int argc, char** argv)
   x64Api.codePath = "Sources/X64Engines";
   NB_FILL_BASE(x64Api, nb_x64);
   NB_FILL_LAB(x64Api, nb_x64);
+#endif
+
+#if defined(NAMBENCH_HAVE_RS)
+  // Not a lab: a whole engine, with its own loader and its own A2 kernels. It
+  // exposes the base API only, so there is no kernel table and no selection.
+  EngineApi rsApi;
+  rsApi.name = "a2_rs";
+  rsApi.repository = "https://github.com/fabiohl/NeuralAmpModeler-rs";
+  rsApi.codePath = "Sources/RsEngines (the crate is fetched into vendor/nam-rs)";
+  NB_FILL_BASE(rsApi, nb_rs);
 #endif
 
   auto list_kernels = [](const EngineApi& api) {
@@ -666,6 +682,13 @@ int main(int argc, char** argv)
     std::fprintf(stderr, "warning: this build has no x64 lab; --x64 ignored\n");
 #endif
 
+#if defined(NAMBENCH_HAVE_RS)
+  // The Rust endpoint of the same comparison. It serves both A2 submodels
+  // through the crate's static kernels; a shape it would only serve dynamically
+  // is refused by the shim, so this subject is never a fallback in disguise.
+  subjects.push_back({"a2_rs", &rsApi, -1});
+#endif
+
   // --- Build every model up front -------------------------------------------
   //
   // All of them, before anything is measured, so a routing failure aborts the
@@ -701,6 +724,19 @@ int main(int argc, char** argv)
     // measure the same code as `upstream`, land within noise of it, and read as
     // "the kernels are worth nothing" rather than "the kernels are not in this
     // build".
+    // The Rust shim refuses a dynamic fallback itself, but assert the routing
+    // here too: the same rule as a2_planar, and the same failure mode if the
+    // crate's dispatcher ever changes under a pinned checkout.
+    if (subject.name == "a2_rs" && subject.api->engine(models[i]) != NbEngineRs)
+    {
+      std::fprintf(stderr,
+                   "\nerror: a2_rs routed to %s, not to NeuralAmpModeler-rs.\n"
+                   "  This subject is only added when the Rust variant is built, so a\n"
+                   "  mismatch means the shim and the driver disagree about the engine.\n",
+                   engine_name(subject.api->engine(models[i])));
+      return 1;
+    }
+
     if (subject.name == "a2_planar" && subject.api->engine(models[i]) != NbEnginePlanar)
     {
       std::fprintf(stderr,

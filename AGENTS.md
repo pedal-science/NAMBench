@@ -28,6 +28,9 @@ Reports land in `benchmark-results/`.
   them to the index. A fetched tree that is not ignored is refused by the guard in
   `pedal.project/tools/git-hooks/`, because committing it would record a pointer that
   clones as an empty directory.
+- The Rust variant (`Sources/RsEngines`, `a2_rs`) is opt-in and needs Rust 1.99+;
+  `vendor/nam-rs` is fetched with the other trees by `Scripts/fetch-vendor.sh`.
+  [RUST-PATH.md](RUST-PATH.md) is what it measured.
 - Nothing here runs on the Core host: it arrives at the pedal through `namchain`.
 - Every published number is pinned to a commit and a build configuration. A number you
   cannot rebuild is a number you cannot defend.

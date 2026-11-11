@@ -8,6 +8,7 @@ Compares NAM A2 WaveNet processing code, macOS and iOS.
 | `a2_planar` | [Core PR #313](https://github.com/sdatkinson/NeuralAmpModelerCore/pull/313) | `a2_planar` (planar NEON, both submodels) |
 | `slim:*` | this repo, `Sources/SlimEngines` | experimental kernels for the 3-channel submodel |
 | `full:*` | this repo, `Sources/FullEngines` | experimental kernels for the 8-channel submodel |
+| `a2_rs` | [fabiohl/NeuralAmpModeler-rs](https://github.com/fabiohl/NeuralAmpModeler-rs) | the pure-Rust engine, its static A2 kernels |
 
 All are measured in one process, against one in-RAM model and one in-RAM audio
 file.
@@ -58,6 +59,48 @@ An iOS **device** build needs a team: add
 `CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=XXXXXXXXXX` to the `xcodebuild` call.
 The Simulator builds unsigned, but its timings are meaningless — the report says
 so when it detects one.
+
+## The Rust engine
+
+`a2_rs` is [NeuralAmpModeler-rs](https://github.com/fabiohl/NeuralAmpModeler-rs),
+a pure-Rust NAM engine, measured by the protocol above against the same model
+and audio as every C++ variant. It is not a second driver: `Sources/RsEngines/`
+builds a cdylib that exports the same prefixed C API as the C++ shims, and the
+portable build links it into `nam_benchmark`, so the Rust engine runs in the
+same process, on the same buffers, under the same protocol.
+
+It is opt-in, because it needs a Rust toolchain (1.99 or newer, the crate's
+MSRV) and `vendor/nam-rs`, which `Scripts/fetch-vendor.sh` fetches at its pinned
+commit with the other vendor trees:
+
+```bash
+./Scripts/fetch-vendor.sh
+cmake -S . -B build-rs -DCMAKE_BUILD_TYPE=Release \
+    -DNAMBENCH_BUILD_BENCHMARK=ON -DNAMBENCH_ALL_VARIANTS=ON -DNAMBENCH_BUILD_RS=ON
+cmake --build build-rs --target nam_benchmark --parallel 4
+```
+
+If the default Rust toolchain is older than 1.99, name the right one in the
+environment (`RUSTUP_TOOLCHAIN=1.99.0`); Cargo reads `Sources/RsEngines/.cargo/config.toml`,
+which is where the crate's required `x86-64-v3` target flags and the cdylib's
+relocatable install name live.
+
+Two boundaries are visible in the result and are deliberate:
+
+- **Mono, not dual-mono.** The crate's default feature makes L and R two
+  independent inference instances. The benchmark measures one model, one pass,
+  so the shim builds `dual_mono = false`.
+- **The f64 conversion is outside the clock.** The driver's buffers are f64
+  because NeuralAmpModelerCore is; the Rust engine is f32. The whole input is
+  converted once before the timed region and the output after it, so the engine
+  is not charged for the harness's choice of sample type.
+
+The driver's parity check compares `a2_rs` against `a2_fast` like any other
+variant. It is not bit-exact — it is an independent implementation — and reports
+around 130 dB below signal on the committed capture.
+
+[`RUST-PATH.md`](RUST-PATH.md) has the comparison on the machines this project
+benchmarks, with the numbers.
 
 ## Conformance
 
@@ -246,6 +289,7 @@ Sources/Shim/             one C shim, compiled once per variant
 Sources/SlimEngines/      experimental kernels for the 3-channel submodel
 Sources/FullEngines/      experimental kernels for the 8-channel submodel
 Sources/A32Engines/       experimental kernels for 32-bit ARMv7 (Cortex-A17)
+Sources/RsEngines/        the NeuralAmpModeler-rs shim (Rust, built by Cargo)
 Sources/BenchCore/        the protocol, shared by app and CLI
 Sources/App/              SwiftUI, macOS + iOS
 Sources/CLI/              headless macOS runner

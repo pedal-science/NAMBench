@@ -450,6 +450,11 @@ endif()
 # ---------------------------------------------------------------------------
 option(NAMBENCH_BUILD_BENCHMARK "Build the portable benchmark driver" OFF)
 
+# The Rust engine, built by Cargo into the same driver. Opt-in rather than
+# automatic: it needs a Rust toolchain (1.99 or newer, the crate's MSRV) and
+# vendor/nam-rs, and the conformance build and CI must not depend on either.
+option(NAMBENCH_BUILD_RS "Build the NeuralAmpModeler-rs variant (needs Rust 1.99+)" OFF)
+
 if(NAMBENCH_BUILD_BENCHMARK AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
 	message(FATAL_ERROR
 		"NAMBENCH_BUILD_BENCHMARK needs hidden-visibility shared libraries, which "
@@ -563,6 +568,69 @@ if(NAMBENCH_BUILD_BENCHMARK)
 	endif()
 	if(NB_BUILD_LABS_X64)
 		target_compile_definitions(nam_benchmark PRIVATE NAMBENCH_HAVE_X64_LAB=1)
+	endif()
+
+	# -----------------------------------------------------------------------
+	# NeuralAmpModeler-rs.
+	#
+	# Built by Cargo from Sources/RsEngines, against the crate fetched into
+	# vendor/nam-rs, and linked into the same driver as a cdylib exporting the
+	# same nb_rs_* C API the C++ shims export under their own prefixes. That is
+	# what puts it in the same process, under the same protocol, as everything
+	# else rather than in a second run that would have to be compared across
+	# processes.
+	#
+	# The library is copied next to the executable because the build tree is
+	# copied to the machine under test as a unit on aarch64: the board that
+	# measures it cannot compile it.
+	# -----------------------------------------------------------------------
+	if(NAMBENCH_BUILD_RS)
+		find_program(NB_CARGO_EXECUTABLE cargo)
+		if(NOT NB_CARGO_EXECUTABLE)
+			message(FATAL_ERROR
+				"NAMBENCH_BUILD_RS needs cargo (Rust 1.99+) on PATH. Install it with "
+				"rustup, or configure without -DNAMBENCH_BUILD_RS=ON.")
+		endif()
+		if(NOT EXISTS "${NB_ROOT}/vendor/nam-rs/Cargo.toml")
+			message(FATAL_ERROR
+				"vendor/nam-rs is missing. Run Scripts/fetch-vendor.sh first.")
+		endif()
+
+		set(NB_RS_DIR "${NB_ROOT}/Sources/RsEngines")
+		set(NB_RS_TARGET_DIR "${CMAKE_CURRENT_BINARY_DIR}/rs")
+		set(NB_RS_LIB_NAME "${CMAKE_SHARED_LIBRARY_PREFIX}nam_rs_shim${CMAKE_SHARED_LIBRARY_SUFFIX}")
+		set(NB_RS_LIB "${NB_RS_TARGET_DIR}/release/${NB_RS_LIB_NAME}")
+
+		add_custom_command(
+			OUTPUT "${NB_RS_LIB}"
+			COMMAND ${CMAKE_COMMAND} -E env
+				"CARGO_TARGET_DIR=${NB_RS_TARGET_DIR}"
+				"${NB_CARGO_EXECUTABLE}" build --release --manifest-path "${NB_RS_DIR}/Cargo.toml"
+			# Cargo reads .cargo/config.toml from the *current directory* and its
+			# ancestors, not from the manifest's directory. Without this the
+			# crate's x86-64-v3 requirement and the cdylib's install name are
+			# both silently skipped — the first fails the build on x86_64, the
+			# second only shows up when the tree is copied to another machine.
+			WORKING_DIRECTORY "${NB_RS_DIR}"
+			DEPENDS
+				"${NB_RS_DIR}/src/lib.rs"
+				"${NB_RS_DIR}/Cargo.toml"
+				"${NB_RS_DIR}/Cargo.lock"
+				"${NB_RS_DIR}/.cargo/config.toml"
+				"${NB_ROOT}/vendor/nam-rs/Cargo.toml"
+				"${NB_ROOT}/vendor/nam-rs/src/lib.rs"
+			COMMENT "Building the NeuralAmpModeler-rs shim (cargo)"
+			VERBATIM)
+
+		add_custom_target(nam_rs_shim DEPENDS "${NB_RS_LIB}")
+		add_dependencies(nam_benchmark nam_rs_shim)
+		target_link_libraries(nam_benchmark PRIVATE "${NB_RS_LIB}")
+		target_compile_definitions(nam_benchmark PRIVATE NAMBENCH_HAVE_RS=1)
+
+		add_custom_command(TARGET nam_benchmark POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different
+				"${NB_RS_LIB}" "$<TARGET_FILE_DIR:nam_benchmark>/${NB_RS_LIB_NAME}"
+			VERBATIM)
 	endif()
 
 	# Find the engine libraries next to the executable, so the build tree can be

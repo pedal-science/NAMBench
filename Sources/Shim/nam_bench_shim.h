@@ -74,6 +74,13 @@ typedef enum NbEngine {
   /// Same selection rule as NbEngineA32: reported only once a kernel has been
   /// selected and that kernel's channel count matches the loaded submodel.
   NbEngineX64 = 8,
+  /// NeuralAmpModeler-rs, the pure-Rust engine, through its own static A2 path.
+  ///
+  /// Reported only when the Rust loader actually built `WavenetA2Full` or
+  /// `WavenetA2Lite`. A shape it can only serve through its dynamic fallback is
+  /// refused at create time instead: that is a different kernel, and calling it
+  /// the engine under test is the same mistake as measuring a2_fast twice.
+  NbEngineRs = 9,
 } NbEngine;
 
 /// Which submodel of a SlimmableContainer to run.

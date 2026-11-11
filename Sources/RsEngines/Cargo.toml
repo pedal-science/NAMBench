@@ -1,0 +1,31 @@
+[package]
+name = "nam-rs-shim"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[lib]
+name = "nam_rs_shim"
+crate-type = ["cdylib"]
+
+[dependencies]
+# The engine under test, fetched by Scripts/fetch-vendor.sh at a pinned commit.
+# That script owns vendor/; this path is what makes the checkout the thing that
+# is measured, rather than whatever crates.io published that day.
+NeuralAmpModeler-rs = { path = "../../vendor/nam-rs", default-features = false }
+# Only to select a submodel out of a SlimmableContainer before handing the
+# selected model to the engine — the same job nlohmann::json does in the C++
+# shim. It is not on any measured path.
+serde_json = "1"
+
+# The crate's own `dist` profile, which is what its published benchmarks are
+# built with: fat LTO, one codegen unit, panic=abort. Consumers are told to use
+# at least this, and a benchmark that built it any other way would not be
+# measuring what the crate ships.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

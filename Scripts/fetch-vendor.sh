@@ -61,6 +61,13 @@ LINEARPLUS_SHA="010a0e53bee7ea8867d8c65917e5bdea3babf60f"
 ADT_UPSTREAM_URL="https://github.com/sdatkinson/AudioDSPTools.git"
 ADT_UPSTREAM_SHA="844680d118f0317565132c3c5e3aca5f5c976e7a"
 
+# NeuralAmpModeler-rs, the pure-Rust engine the Rust variant measures. It is a
+# Cargo dependency rather than a C++ tree, but it is pinned the same way and for
+# the same reason: a benchmark is only reproducible if the engine under test is.
+# Sources/RsEngines/Cargo.toml depends on this checkout by path.
+NAM_RS_URL="https://github.com/fabiohl/NeuralAmpModeler-rs.git"
+NAM_RS_SHA="cd33db00771d854973bc1e38f900cdd4a1dbf246"
+
 EIGEN_URL="https://gitlab.com/libeigen/eigen.git"
 
 # Optional local clones to fetch from instead of the network. Much faster, and
@@ -150,6 +157,7 @@ fetch_at "${VENDOR}/upstream" "${UPSTREAM_URL}" "${UPSTREAM_SHA}" "$(find_local_
 fetch_at "${VENDOR}/planar" "${PLANAR_URL}" "${PLANAR_SHA}" "$(find_local_with_commit "${PLANAR_SHA}")"
 fetch_at "${VENDOR}/linearplus" "${LINEARPLUS_URL}" "${LINEARPLUS_SHA}" "$(find_local_with_commit "${LINEARPLUS_SHA}")"
 fetch_at "${VENDOR}/adt-upstream" "${ADT_UPSTREAM_URL}" "${ADT_UPSTREAM_SHA}" "$(find_local_with_commit "${ADT_UPSTREAM_SHA}")"
+fetch_at "${VENDOR}/nam-rs" "${NAM_RS_URL}" "${NAM_RS_SHA}" "$(find_local_with_commit "${NAM_RS_SHA}")"
 
 # --- Eigen: one shared tree, asserted identical across every checkout --------
 
@@ -238,6 +246,8 @@ fi
 [ -f "${VENDOR}/linearplus/Dependencies/nlohmann/json.hpp" ] || die "vendor/linearplus missing nlohmann/json.hpp"
 [ -f "${VENDOR}/adt-upstream/dsp/ImpulseResponse.cpp" ] || die "vendor/adt-upstream missing dsp/ImpulseResponse.cpp"
 [ -f "${ADT_EIGEN_DIR}/Eigen/Dense" ] || die "${ADT_EIGEN_DIR} missing Eigen/Dense"
+[ -f "${VENDOR}/nam-rs/src/lib.rs" ] || die "vendor/nam-rs missing src/lib.rs"
+[ -f "${VENDOR}/nam-rs/Cargo.toml" ] || die "vendor/nam-rs missing Cargo.toml"
 
 # linearplus is cut from UPSTREAM_SHA, so its diff is the change being measured
 # and nothing else. Print it: an unexpectedly large one, or one outside
@@ -297,6 +307,10 @@ cat > "${VENDOR}/pins.json" <<EOF
   "adt_upstream": {
     "url": "${ADT_UPSTREAM_URL}",
     "sha": "$(git -C "${VENDOR}/adt-upstream" rev-parse HEAD)"
+  },
+  "nam_rs": {
+    "url": "${NAM_RS_URL}",
+    "sha": "$(git -C "${VENDOR}/nam-rs" rev-parse HEAD)"
   },
   "eigen_adt": {
     "url": "${EIGEN_URL}",

@@ -9,6 +9,10 @@ vendor/
 # files are not.
 nam-files/*.nam
 
+# Rust build output for Sources/RsEngines. Cargo.lock is committed: the shim
+# pins the engine and its dependency graph, and a benchmark that cannot be
+# rebuilt is a number that cannot be defended.
+Sources/RsEngines/target/
 build/
 build-conformance/
 build-*/

@@ -1,0 +1,18 @@
+# The crate enforces x86-64-v3 at compile time, and Cargo does not propagate a
+# dependency's target flags: this file is the consumer-side half of that
+# requirement, mirroring the snippet the crate's README asks applications to add.
+# aarch64 needs nothing — NEON is part of the baseline.
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["-Ctarget-cpu=x86-64-v3"]
+
+# Give the cdylib a relocatable install name. Rust's default on macOS is the
+# absolute path of the file in target/release/deps, and on Linux it often omits
+# a SONAME, either of which would make the build tree non-relocatable — which
+# matters here because the aarch64 build is made on one machine and measured on
+# another. Both are resolved against the executable's own directory, which is
+# what CMake's BUILD_RPATH (@loader_path / $ORIGIN) already points at.
+[target.'cfg(target_os = "macos")']
+rustflags = ["-Clink-arg=-Wl,-install_name,@rpath/libnam_rs_shim.dylib"]
+
+[target.'cfg(target_os = "linux")']
+rustflags = ["-Clink-arg=-Wl,-soname,libnam_rs_shim.so"]

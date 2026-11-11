@@ -120,7 +120,11 @@ BINARY="${BUILD_DIR}/${TARGET}"
 [ -x "${BINARY}" ] || die "no ${TARGET} at ${BINARY}
   Build it with:
     cmake -S . -B ${BUILD_DIR} -DCMAKE_BUILD_TYPE=Release -DNAMBENCH_BUILD_BENCHMARK=ON
-    cmake --build ${BUILD_DIR} --target ${TARGET} --parallel 4"
+    cmake --build ${BUILD_DIR} --target ${TARGET} --parallel 4
+
+  To include NeuralAmpModeler-rs as a2_rs (needs Rust 1.99+ and vendor/nam-rs):
+    cmake -S . -B ${BUILD_DIR} -DCMAKE_BUILD_TYPE=Release -DNAMBENCH_BUILD_BENCHMARK=ON \\
+        -DNAMBENCH_ALL_VARIANTS=ON -DNAMBENCH_BUILD_RS=ON"
 
 # --- Model ------------------------------------------------------------------
 #
