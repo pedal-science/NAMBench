@@ -142,8 +142,9 @@ The M2 numbers are the least clean of the three by nature: an Air running other
 work cannot be made quiet, and macOS can move a thread between P and E cores
 between subjects. That is why every subject there is the fastest of three
 standard-protocol runs (the protocol's own argument: contamination is one-sided,
-so the fastest passes are the trustworthy ones). The run-to-run spread of the
-fastest value was 0.2% (`a2_rs`) to 1.5% (`a2_planar`).
+so the fastest passes are the trustworthy ones). Across the three runs the
+values agreed to 0.4-0.9% on the 8-channel engines and to 0.5-2.6% on the
+3-channel ones.
 
 The portable driver is what was used on the Mac, not the Xcode `nambench`. The
 cross-check that they agree is in [BENCHMARKING.md](BENCHMARKING.md); on this
