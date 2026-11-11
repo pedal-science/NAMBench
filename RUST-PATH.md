@@ -129,7 +129,7 @@ ranking is the same on all three machines:
 |---|---|---|---|
 | M2 Air | Mac14,15, Apple M2, macOS 27.0.1 | `nam_benchmark` | best of 3 runs, standard protocol; the Air was on battery and not idle, so each subject is the fastest of three |
 | `vip` | Raspberry Pi 5 Model B Rev 1.1, Cortex-A76, Ubuntu 26.04.1, 4 cores | `nam_benchmark` | pinned to CPU 2 in `pedal-rt.slice`, governor `performance`, 2.4 GHz held for the whole run, 63.4 → 81.0 C, 30 min |
-| `pro` | HP ProDesk 600 G5 Mini, i5-9500T, Ubuntu 26.04.1, 6 cores | `nam_benchmark` | pinned to CPU 1 in `pedal-rt.slice`, governor `performance`, 45 → 70 C package, 22 min |
+| `pro` | HP ProDesk 600 G5 Mini, i5-9500T, Ubuntu 26.04.1, 6 cores | `nam_benchmark` | pinned to CPU 1 in `pedal-rt.slice`, governor `performance`, 65 → 70 C package, 22 min |
 
 `vip` and `pro` both run the pedal's cpuset configuration, which confines
 `user.slice` and `system.slice` to the housekeeping core; the run was placed in
@@ -165,6 +165,16 @@ machine the portable build reproduces the published `a2_fast` (3.69%) and
 - It does not say the crate is a drop-in replacement. It has no C API of its
   own; this repository added one to measure it, and `namchain` would need a
   port, not a link.
+
+Two full-line-up runs on the M2 read `a2_fast` about 1.9x slower than the three
+repetitions, while every other engine on the same runs was unchanged (the
+`a2_planar`, lab and `a2_rs` values agreed with the repetitions to better than
+1%). Both readings are kept in the reports: the table uses the repetitions, and
+the discrepancy is left visible rather than smoothed away. The most likely
+cause is the two P-cores being shared with the Air's ordinary background work
+for the duration of those two subjects; it is exactly the kind of steady
+contamination the protocol's spread test cannot reject, and it is why the M2 is
+the weakest of the three machines as an instrument.
 
 Raw reports are in `benchmark-results/nam-rs/` (gitignored, as every report in
 that directory is): `M2-rep1..3-*`, `vip-*`, `pro-*`, plus the full-line-up runs
