@@ -1,0 +1,26 @@
+# Manual check that the pi500 self-hosted runner picks up jobs. Prints host
+# details only: no build, no measurement, nothing is uploaded to Bencher.
+
+name: runner-smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: pi500 runner smoke test
+    runs-on: [self-hosted, Linux, ARM64, nambench-pi500]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host details
+        run: |
+          echo "runner: $RUNNER_NAME ($RUNNER_OS/$RUNNER_ARCH)"
+          uname -a
+          date -u
+          nproc
+          cmake --version | head -1 || true
+          c++ --version | head -1 || true
