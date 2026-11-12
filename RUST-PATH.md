@@ -179,3 +179,7 @@ the weakest of the three machines as an instrument.
 Raw reports are in `benchmark-results/nam-rs/` (gitignored, as every report in
 that directory is): `M2-rep1..3-*`, `vip-*`, `pro-*`, plus the full-line-up runs
 on the M2 and Pi.
+
+[RUST-KERNELS.md](RUST-KERNELS.md) takes the next step: it explains what in the
+Rust inner loop produces the difference, and measures the C++ lab kernels built
+on the same ideas against the planar and full/x64 candidates.

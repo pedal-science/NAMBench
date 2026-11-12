@@ -178,6 +178,15 @@ std::unique_ptr<nam::DSP> make_a2s8_h8_lane(const std::vector<float>&, double);
 std::unique_ptr<nam::DSP> make_a2s8_h8_split(const std::vector<float>&, double);
 std::unique_ptr<nam::DSP> make_a2s16_split(const std::vector<float>&, double);
 
+// Output-major family: vectors hold eight output channels of a frame.
+std::unique_ptr<nam::DSP> make_a2o8(const std::vector<float>&, double);
+std::unique_ptr<nam::DSP> make_a2o4(const std::vector<float>&, double);
+std::unique_ptr<nam::DSP> make_a2o8_eigen(const std::vector<float>&, double);
+std::unique_ptr<nam::DSP> make_a2o4_eigen(const std::vector<float>&, double);
+std::unique_ptr<nam::DSP> make_a2o8_dup(const std::vector<float>&, double);
+std::unique_ptr<nam::DSP> make_a2o8_lazy(const std::vector<float>&, double);
+std::unique_ptr<nam::DSP> make_a2o8_eager(const std::vector<float>&, double);
+
 } // namespace fulllab
 
 #endif // NB_ENABLE_FULL_LAB

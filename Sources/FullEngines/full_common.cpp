@@ -151,6 +151,14 @@ const KernelEntry kKernels[] = {
   {"a2s8_h8_lane", &make_a2s8_h8_lane},
   {"a2s8_h8_split", &make_a2s8_h8_split},
   {"a2s16_split", &make_a2s16_split},
+
+  {"a2o8", &make_a2o8},
+  {"a2o4", &make_a2o4},
+  {"a2o8_eigen", &make_a2o8_eigen},
+  {"a2o4_eigen", &make_a2o4_eigen},
+  {"a2o8_dup", &make_a2o8_dup},
+  {"a2o8_lazy", &make_a2o8_lazy},
+  {"a2o8_eager", &make_a2o8_eager},
 };
 
 constexpr int kKernelCount = static_cast<int>(sizeof(kKernels) / sizeof(kKernels[0]));

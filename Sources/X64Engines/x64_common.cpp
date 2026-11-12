@@ -170,6 +170,18 @@ const KernelEntry kKernels[] = {
   {"s_stacked16", &make_std_stacked16, 8, false},
   {"s_stacked8_linear", &make_std_stacked8_linear, 8, false},
   {"s_stacked8_lazy", &make_std_stacked8_lazy, 8, false},
+
+  // Output-major family. Vectors hold the eight output channels of a frame,
+  // which is the Rust engine's axis; see x64_outvec_kernel.h.
+  {"s_outvec8", &make_std_outvec8, 8, false},
+  {"s_outvec4", &make_std_outvec4, 8, false},
+  {"s_outvec4_eigen", &make_std_outvec4_eigen, 8, false},
+  {"s_outvec8_eigen", &make_std_outvec8_eigen, 8, false},
+  {"s_outvec8_lazy", &make_std_outvec8_lazy, 8, false},
+  {"s_outvec8_eager", &make_std_outvec8_eager, 8, false},
+  {"s_outvec8_lazy2", &make_std_outvec8_lazy2, 8, false},
+  {"s_outvec8_lazy4", &make_std_outvec8_lazy4, 8, false},
+  {"s_outvec8_lazy2a", &make_std_outvec8_lazy2a, 8, false},
 };
 
 constexpr int kKernelCount = static_cast<int>(sizeof(kKernels) / sizeof(kKernels[0]));

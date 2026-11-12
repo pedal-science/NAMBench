@@ -149,6 +149,17 @@ std::unique_ptr<nam::DSP> make_std_stacked16(const std::vector<float>&, double);
 std::unique_ptr<nam::DSP> make_std_stacked8_linear(const std::vector<float>&, double);
 std::unique_ptr<nam::DSP> make_std_stacked8_lazy(const std::vector<float>&, double);
 
+// C=8 output-major family: the NeuralAmpModeler-rs vector axis.
+std::unique_ptr<nam::DSP> make_std_outvec8(const std::vector<float>&, double);
+std::unique_ptr<nam::DSP> make_std_outvec4(const std::vector<float>&, double);
+std::unique_ptr<nam::DSP> make_std_outvec4_eigen(const std::vector<float>&, double);
+std::unique_ptr<nam::DSP> make_std_outvec8_eigen(const std::vector<float>&, double);
+std::unique_ptr<nam::DSP> make_std_outvec8_lazy(const std::vector<float>&, double);
+std::unique_ptr<nam::DSP> make_std_outvec8_eager(const std::vector<float>&, double);
+std::unique_ptr<nam::DSP> make_std_outvec8_lazy2(const std::vector<float>&, double);
+std::unique_ptr<nam::DSP> make_std_outvec8_lazy4(const std::vector<float>&, double);
+std::unique_ptr<nam::DSP> make_std_outvec8_lazy2a(const std::vector<float>&, double);
+
 } // namespace x64lab
 
 #endif // NB_ENABLE_X64_LAB

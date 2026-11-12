@@ -100,7 +100,10 @@ variant. It is not bit-exact — it is an independent implementation — and rep
 around 130 dB below signal on the committed capture.
 
 [`RUST-PATH.md`](RUST-PATH.md) has the comparison on the machines this project
-benchmarks, with the numbers.
+benchmarks, with the numbers. [`RUST-KERNELS.md`](RUST-KERNELS.md) is the
+follow-up: what in its inner loop produces the difference, the C++ kernels built
+on the same ideas (`s_outvec8_lazy2a`, `a2o8_lazy`), and what `a2_planar` could
+and could not adopt from them.
 
 ## Conformance
 
