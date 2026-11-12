@@ -675,12 +675,18 @@ NB_EXPORT int NB_FN(_kernel_channels)(int index)
 NB_EXPORT int NB_FN(_kernel_exact)(int index)
 {
   // As in the slim lab: the verbatim port (a2_baseline) claims exactness,
-  // everything else is held to the dB floor.
+  // everything else is held to the dB floor — except the output-major
+  // *_eigen candidates, which keep the reference's per-tap-partial order on
+  // purpose and are checked bit-identical by the driver's parity pass.
   const char* name = fulllab::kernel_name(index);
   if (name == nullptr)
     return -1;
   const std::string n(name);
-  return (n.size() >= 8 && n.compare(n.size() - 8, 8, "baseline") == 0) ? 1 : 0;
+  if (n.size() >= 8 && n.compare(n.size() - 8, 8, "baseline") == 0)
+    return 1;
+  if (n.size() >= 6 && n.compare(n.size() - 6, 6, "_eigen") == 0)
+    return 1;
+  return 0;
 }
 
 #endif // NB_ENABLE_FULL_LAB
