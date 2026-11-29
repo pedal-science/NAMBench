@@ -9,6 +9,7 @@ Compares NAM A2 WaveNet processing code, macOS and iOS.
 | `slim:*` | this repo, `Sources/SlimEngines` | experimental kernels for the 3-channel submodel |
 | `full:*` | this repo, `Sources/FullEngines` | experimental kernels for the 8-channel submodel |
 | `a2_rs` | [fabiohl/NeuralAmpModeler-rs](https://github.com/fabiohl/NeuralAmpModeler-rs) | the pure-Rust engine, its static A2 kernels |
+| `t3k_embedded` | [tone-3000/embedded](https://github.com/tone-3000/embedded) | generated C engines for Cortex-A76 |
 
 All are measured in one process, against one in-RAM model and one in-RAM audio
 file.
@@ -105,6 +106,38 @@ follow-up: what in its inner loop produces the difference, the C++ kernels built
 on the same ideas (`s_outvec8_lazy2a`, `a2o8_lazy`), and what `a2_planar` could
 and could not adopt from them.
 
+## The Cortex-A76 embedded engine
+
+`t3k_embedded` is [tone-3000/embedded](https://github.com/tone-3000/embedded),
+a dependency-free C engine generated per target, of which the Cortex-A76 half is
+measured here. It is not a fork of NeuralAmpModelerCore and shares no code with
+it: two generated translation units — one for A2-Lite (3 channels, 1,871
+weights), one for A2-Full (8 channels, 12,146) — with their own weight packer
+and NEON tap loops. The tree is fetched into `vendor/t3k-embedded` at the v2.0.0
+pin like every other vendor.
+
+It is measured by the portable driver only, and only on AArch64 Linux. That is
+not an accident of the build: the generated kernels are tuned for the A76
+(`-mcpu=cortex-a76`, `-ffast-math`), which Apple's clang has no equivalent of,
+and the Xcode CLI does not build it. The Pi 500 — a BCM2712 with four
+Cortex-A76 cores — is the machine it exists for.
+
+Two boundaries are stated rather than hidden:
+
+- **float32 in a double protocol.** The engine is float throughout; NAM_SAMPLE
+  in this build is double. The per-block conversion is a fraction of a percent
+  of A2-Full's 1,981 cycles/sample, but it is inside the timed region and is
+  not free. The Rust engine's shim deliberately converts outside it for the
+  same reason.
+- **A2-Full does not reproduce `a2_fast`'s arithmetic exactly.** It is within
+  2.4e-7 of it — 136 dB below signal on the committed capture — because its
+  scheduled tap loops contract differently. A2-Lite is bit-identical. The
+  driver's parity pass reports both, and does not pretend the full model is a
+  verbatim port.
+
+[`T3K-PATH.md`](T3K-PATH.md) has the measurement, the parity, and what the
+numbers say against `a2_fast` and `a2_planar` on the Pi.
+
 ## Conformance
 
 There is a second, portable build that does not measure anything. It takes the
@@ -134,15 +167,20 @@ cmake --build build-benchmark --target nam_benchmark --parallel 4
 ./Scripts/run-benchmark.sh --cpu-set 0-3
 ```
 
-The default line-up is `a2_fast` against `a2_planar`, on both A2 submodels:
+The default line-up is `a2_fast` against `a2_planar`, on both A2 submodels. On
+AArch64 Linux the portable driver adds `t3k_embedded`, the generated
+Cortex-A76 engines — the build refuses to compile them where `-mcpu=cortex-a76`
+is not a meaningful flag, so the Xcode CLI's line-up is unchanged:
 
 | | M2 Air | Pi 500 (Cortex-A76) |
 |---|---|---|
 | A2 standard (8 ch) | 2.47x | 2.13x |
 | A2 nano (3 ch) | 2.00x | 2.94x |
 
-Bit-identical to `a2_fast` in every case. Results are tracked over time with
-Bencher, one testbed per machine. See [BENCHMARKING.md](BENCHMARKING.md).
+The planar kernels are bit-identical to `a2_fast` in every case; `t3k_embedded`
+is bit-identical on A2 nano and 136 dB below signal on A2 standard. Results are
+tracked over time with Bencher, one testbed per machine. See
+[BENCHMARKING.md](BENCHMARKING.md).
 
 The same line-up is ported to 32-bit ARMv7 — the RK3288 in the HeadRush Core and
 Prime — where the planar gate selects on NEON and FMA on 32-bit ARM too; see

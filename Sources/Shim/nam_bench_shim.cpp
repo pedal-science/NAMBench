@@ -49,6 +49,10 @@
   #include "x64_common.h"
 #endif
 
+#if defined(NB_ENABLE_T3K)
+  #include "t3k_common.h"
+#endif
+
 #include "nam_bench_shim.h"
 #include "nb_shim_timing.h"
 
@@ -271,6 +275,14 @@ NbEngine detect_engine(const nlohmann::json& modelConfig, int32_t* channels)
   if (g_x64_kernel >= 0 && isA2 && a2Channels == x64lab::kernel_channels(g_x64_kernel))
     return NbEngineX64;
   return isA2 ? NbEngineA2Fast : NbEngineGeneric;
+#elif defined(NB_ENABLE_T3K)
+  // A whole engine, not a lab: the generated A2-Lite and A2-Full translation
+  // units are what this variant exists to measure, at the only channel counts
+  // they were generated for. Anything else is refused by _create below rather
+  // than falling through to a2_fast, which is a different engine.
+  if (isA2 && (a2Channels == 3 || a2Channels == 8))
+    return NbEngineT3k;
+  return isA2 ? NbEngineA2Fast : NbEngineGeneric;
 #else
   return isA2 ? NbEngineA2Fast : NbEngineGeneric;
 #endif
@@ -393,10 +405,11 @@ NB_EXPORT NbModel* NB_FN(_create)(const uint8_t* namBytes, size_t len, NbSubmode
     const NbEngine engine = detect_engine(*configIt, &channels);
 
 #if defined(NB_ENABLE_SLIM_LAB) || defined(NB_ENABLE_FULL_LAB) || defined(NB_ENABLE_A32_LAB) \
-  || defined(NB_ENABLE_X64_LAB)
-    // Lab kernels are not reachable through create_config — that is the point of
-    // a lab — so one is built directly from the same weight stream get_dsp would
-    // have handed to the engine it stands in for.
+  || defined(NB_ENABLE_X64_LAB) || defined(NB_ENABLE_T3K)
+    // Lab kernels and whole alternative engines are not reachable through
+    // create_config — that is the point of a lab — so one is built directly
+    // from the same weight stream get_dsp would have handed to the engine it
+    // stands in for.
     const auto lab_weights = [&](std::vector<float>& out) -> bool {
       const auto weightsIt = model.find("weights");
       if (weightsIt == model.end() || !weightsIt->is_array())
@@ -457,6 +470,29 @@ NB_EXPORT NbModel* NB_FN(_create)(const uint8_t* namBytes, size_t len, NbSubmode
       dsp = x64lab::create(g_x64_kernel, *configIt, std::move(lab_w),
                            nam::get_sample_rate_from_nam_file(model));
       built = true;
+    }
+#endif
+
+#if defined(NB_ENABLE_T3K)
+    if (!built && engine == NbEngineT3k)
+    {
+      std::vector<float> t3k_w;
+      if (!lab_weights(t3k_w))
+        return nullptr;
+      dsp = t3klab::create(t3k_w, channels, nam::get_sample_rate_from_nam_file(model), blockSize);
+      built = true;
+    }
+    if (!built)
+    {
+      // Unlike the labs, this variant has no second engine to fall back to: the
+      // fetched tree is a pair of generated A2 kernels, not a full NAM
+      // implementation. Reaching here means the model is not the A2 shape this
+      // variant is built for, and building a2_fast instead would put the
+      // reference's number under `t3k_embedded`.
+      set_error(err, errLen,
+                "t3k_embedded serves the A2 shape at 3 or 8 channels only; this capture is "
+                + std::to_string(channels) + " channels");
+      return nullptr;
     }
 #endif
 

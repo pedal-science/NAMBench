@@ -156,6 +156,16 @@ boundaries that make the number mean what it says. The
 planar checkout is pinned to the head of that draft PR rather than to a copy of
 it, so the number and the proposal cannot drift apart.
 
+On AArch64 Linux the line-up also carries `t3k_embedded`, the generated
+Cortex-A76 engines from [tone-3000/embedded](https://github.com/tone-3000/embedded).
+It is a third whole engine rather than a lab, with one translation unit per A2
+submodel, and the portable driver builds it only where `-mcpu=cortex-a76` is a
+meaningful flag. It is measured once per submodel in the same process, and its
+parity against `a2_fast` is reported with the timing — the full model is
+130 dB below signal, not bit-identical, because its scheduled tap loops contract
+differently; the nano model is bit-identical. [README.md](README.md#the-cortex-a76-embedded-engine)
+has the boundaries; [T3K-PATH.md](T3K-PATH.md) has the numbers.
+
 `fused` has been retired from this repo entirely. The planar kernels
 superseded it and cover the 3-channel submodel it never could — its detector
 rejected any channel count that was not a multiple of four.
@@ -164,8 +174,12 @@ Both A2 submodels are measured on every run, as separate Bencher series:
 
 | | channels | Bencher name |
 |---|---|---|
-| A2 standard | 8 | `a2_standard/a2_fast`, `a2_standard/a2_planar` |
-| A2 nano | 3 | `a2_nano/a2_fast`, `a2_nano/a2_planar` |
+| A2 standard | 8 | `a2_standard/a2_fast`, `a2_standard/a2_planar`, `a2_standard/t3k_embedded` |
+| A2 nano | 3 | `a2_nano/a2_fast`, `a2_nano/a2_planar`, `a2_nano/t3k_embedded` |
+
+The `t3k_embedded` series exist only on testbeds whose driver was built with
+it — the Pi 500 is the one. A machine without the series does not have a zero
+there; it has no such engine in its line-up.
 
 They run inside one governor window and between one pair of thermal readings, so
 the pair describes the same machine in the same state.

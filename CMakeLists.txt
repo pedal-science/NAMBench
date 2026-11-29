@@ -33,7 +33,7 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-project(NAMBenchConformance LANGUAGES CXX)
+project(NAMBenchConformance LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -514,6 +514,72 @@ if(NAMBENCH_BUILD_BENCHMARK)
 
 	set(NB_ENGINE_LIBRARIES nam_engine_upstream nam_engine_planar)
 
+	# The tone-3000/embedded Cortex-A76 engines. AArch64 Linux only, and not
+	# because of the C language: the generated kernels' tile shapes and
+	# instruction schedule are tuned for the A76, `-mcpu=cortex-a76` is part of
+	# what is being measured, and Apple's clang has no `-mcpu` for arm64. The
+	# engine is also not a lab — it exposes the base API and serves both A2
+	# submodels through two generated translation units.
+	#
+	# The translation units are C, built with the flags its own README
+	# specifies, rather than through nb_conformance_flags: that carries the C++
+	# dialect and does not add -ffast-math, which the generated code's accuracy
+	# and scheduling assume.
+	if(NB_AARCH64 AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT MSVC)
+		set(NB_BUILD_T3K ON)
+	else()
+		set(NB_BUILD_T3K OFF)
+	endif()
+
+	if(NB_BUILD_T3K)
+		set(NB_T3K_ENGINE "${NB_VENDOR}/t3k-embedded/engines/cortex-a76")
+		foreach(_t3k_required
+			"${NB_T3K_ENGINE}/a2lite/nam_a2lite.c"
+			"${NB_T3K_ENGINE}/a2lite/nam_a2lite.h"
+			"${NB_T3K_ENGINE}/a2full/nam_a2full.c"
+			"${NB_T3K_ENGINE}/a2full/nam_a2full.h")
+			if(NOT EXISTS "${_t3k_required}")
+				message(FATAL_ERROR
+					"missing ${_t3k_required}\n"
+					"  vendor/ is fetched at pinned commits and is not committed. Run:\n"
+					"      ./Scripts/fetch-vendor.sh")
+			endif()
+		endforeach()
+
+		# The driver's protocol is 64-frame blocks, so that is the block hint and
+		# the maximum buffer. kMaxBufferSize in t3k_common.h restates the limit
+		# and the wrapper refuses a larger block rather than letting the engine
+		# write past its ring buffers.
+		add_library(nam_engine_t3k_objects OBJECT
+			"${NB_T3K_ENGINE}/a2lite/nam_a2lite.c"
+			"${NB_T3K_ENGINE}/a2full/nam_a2full.c")
+
+		set_target_properties(nam_engine_t3k_objects PROPERTIES
+			POSITION_INDEPENDENT_CODE ON
+			C_VISIBILITY_PRESET hidden)
+
+		target_compile_options(nam_engine_t3k_objects PRIVATE
+			-O3 -ffast-math -mcpu=cortex-a76
+			-DNAM_A2LITE_BLOCK_HINT=64
+			-DNAM_A2FULL_BLOCK_HINT=64
+			-DNAM_A2LITE_MAX_BUFFER_SIZE=64
+			-DNAM_A2FULL_MAX_BUFFER_SIZE=64)
+
+		nb_add_engine_library(nam_engine_t3k
+			VENDOR upstream PREFIX nb_t3k NAME t3k_embedded
+			DEFINES NB_ENABLE_T3K=1
+			SOURCES
+				"${NB_ROOT}/Sources/EmbeddedEngines/t3k_common.cpp"
+				$<TARGET_OBJECTS:nam_engine_t3k_objects>)
+
+		target_include_directories(nam_engine_t3k PRIVATE
+			"${NB_ROOT}/Sources/EmbeddedEngines"
+			"${NB_T3K_ENGINE}/a2lite"
+			"${NB_T3K_ENGINE}/a2full")
+
+		list(APPEND NB_ENGINE_LIBRARIES nam_engine_t3k)
+	endif()
+
 	if(NB_BUILD_LABS)
 		nb_add_engine_library(nam_engine_slim
 			VENDOR upstream PREFIX nb_slim NAME slim
@@ -568,6 +634,9 @@ if(NAMBENCH_BUILD_BENCHMARK)
 	endif()
 	if(NB_BUILD_LABS_X64)
 		target_compile_definitions(nam_benchmark PRIVATE NAMBENCH_HAVE_X64_LAB=1)
+	endif()
+	if(NB_BUILD_T3K)
+		target_compile_definitions(nam_benchmark PRIVATE NAMBENCH_HAVE_T3K=1)
 	endif()
 
 	# -----------------------------------------------------------------------

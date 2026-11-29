@@ -63,6 +63,9 @@ NB_DECLARE_KERNEL_LAB(nb_x64)
 #if defined(NAMBENCH_HAVE_RS)
 NB_DECLARE_VARIANT(nb_rs)
 #endif
+#if defined(NAMBENCH_HAVE_T3K)
+NB_DECLARE_VARIANT(nb_t3k)
+#endif
 }
 
 namespace
@@ -173,6 +176,7 @@ const char* engine_name(NbEngine engine)
     case NbEngineA32: return "a32";
     case NbEngineX64: return "x64";
     case NbEngineRs: return "a2_rs";
+    case NbEngineT3k: return "t3k_embedded";
     case NbEngineUnknown: break;
   }
   return "unknown";
@@ -298,6 +302,17 @@ int main(int argc, char** argv)
   rsApi.repository = "https://github.com/fabiohl/NeuralAmpModeler-rs";
   rsApi.codePath = "Sources/RsEngines (the crate is fetched into vendor/nam-rs)";
   NB_FILL_BASE(rsApi, nb_rs);
+#endif
+
+#if defined(NAMBENCH_HAVE_T3K)
+  // Also a whole engine, not a lab: one generated C translation unit per A2
+  // submodel, fetched into vendor/t3k-embedded. Its build flags are part of
+  // what is measured — see the note above nb_add_engine_library in CMakeLists.
+  EngineApi t3kApi;
+  t3kApi.name = "t3k_embedded";
+  t3kApi.repository = "https://github.com/tone-3000/embedded";
+  t3kApi.codePath = "engines/cortex-a76 (fetched into vendor/t3k-embedded)";
+  NB_FILL_BASE(t3kApi, nb_t3k);
 #endif
 
   auto list_kernels = [](const EngineApi& api) {
@@ -578,6 +593,20 @@ int main(int argc, char** argv)
                 probe.channels);
   }
 
+#if defined(NAMBENCH_HAVE_T3K)
+  // The tone-3000/embedded engines are generated for exactly the two A2
+  // submodels, so the file's channel count is the whole gate. They are only
+  // built where the engine can be compiled for the core it was tuned for —
+  // AArch64 Linux, see CMakeLists.txt — so on any other host this subject is
+  // simply absent rather than measured through a fallback.
+  if (probe.channels == 3 || probe.channels == 8)
+    subjects.push_back({"t3k_embedded", &t3kApi, -1});
+  else if (!config.quiet)
+    std::printf("t3k_embedded excluded: the generated engines cover 3 and 8 channels, "
+                "this submodel has %d\n",
+                probe.channels);
+#endif
+
 #if defined(NAMBENCH_HAVE_LABS) || defined(NAMBENCH_HAVE_A32_LAB) || defined(NAMBENCH_HAVE_X64_LAB)
   // Which submodel a kernel serves is asked of the kernel, not of the lab. The
   // slim and full labs answer with their one channel count, so this behaves
@@ -750,6 +779,17 @@ int main(int argc, char** argv)
                    "  AArch64 it means the gate has regressed; on ARMv7 the likeliest cause\n"
                    "  is -mfpu=neon rather than -mfpu=neon-vfpv4, which leaves\n"
                    "  __ARM_FEATURE_FMA undefined.\n",
+                   engine_name(subject.api->engine(models[i])));
+      return 1;
+    }
+
+    if (subject.name == "t3k_embedded" && subject.api->engine(models[i]) != NbEngineT3k)
+    {
+      std::fprintf(stderr,
+                   "\nerror: t3k_embedded routed to %s, not to the embedded engine.\n"
+                   "  The subject is only added when the variant is built and the capture\n"
+                   "  is the A2 shape, so this means the shim built something else — and\n"
+                   "  a2_fast's number under this name would read as the engine's.\n",
                    engine_name(subject.api->engine(models[i])));
       return 1;
     }

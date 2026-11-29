@@ -81,6 +81,14 @@ typedef enum NbEngine {
   /// refused at create time instead: that is a different kernel, and calling it
   /// the engine under test is the same mistake as measuring a2_fast twice.
   NbEngineRs = 9,
+  /// The tone-3000/embedded Cortex-A76 engines, one generated C translation
+  /// unit each for A2-Lite (3 channels) and A2-Full (8). A whole engine with
+  /// its own weight loader, not a kernel lab: no table and no selection flag.
+  ///
+  /// Reported only when the wrapper actually built the generated engine. A
+  /// shape it does not cover is refused rather than routed to a2_fast, so a
+  /// mis-selected subject cannot quietly measure the reference twice.
+  NbEngineT3k = 10,
 } NbEngine;
 
 /// Which submodel of a SlimmableContainer to run.
