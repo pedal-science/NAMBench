@@ -45,6 +45,14 @@ its measurement on a `QOS_CLASS_USER_INTERACTIVE` thread, and until the portable
 driver did the same, macOS put it on the efficiency cores and the two disagreed
 by 1.4% in opposite directions.
 
+A fourth driver, `nam_multimodel`, is a different subject again: it measures how
+many instances fit, what warm neighbours cost, and what an activation costs. It
+shares the shims, the environment capture and the report conventions with the
+WaveNet driver but has its own bar (every block within its deadline) and its own
+Bencher project; "How many models at once" below is its protocol. It is the
+portable, cross-engine counterpart of the macOS-only `NBContention` experiment
+in the AUv3 host and of namchain's `namchain-warm-bench`.
+
 Each testbed uses one WaveNet driver for life, so no history ever contains a
 mixture. `nam_ir_benchmark` is the exception that proves the point: every
 testbed uses it, including the Macs, because there is no Xcode equivalent — so
@@ -232,6 +240,132 @@ The Pi is also a far quieter instrument than either Mac: spread across the
 accepted samples was 0.04–0.17%, where the M2 routinely lands between 1% and 4%
 and sometimes fails all five attempts. A dedicated machine with nothing else
 running is worth more than a fast one.
+
+## How many models at once
+
+Every number above is one instance, alone. `core_percent` is a cost, and
+`100 / core_percent` is the count that would fit if instances never interfered —
+an upper bound, not a capacity. On a Cortex-A76 it is not a close one: an
+A2-standard instance holds about 569 KiB, the core's L2 is 512 KiB and the four
+cores share 2 MiB of L3, so one instance spills its L2 and three fill the shared
+L3. The pedal's own D2 measurement says the same thing from the other side:
+"first Full 6.6 % of a quantum, eighth 11.1 %".
+
+`nam_multimodel` measures three things, in one process, against one in-RAM
+capture and one in-RAM audio file, with the engine as the only variable:
+
+- **capacity(k)** — `k` pinned cores, `n` instances each, every instance
+  rendering the input block in turn, paced at the block deadline. `n` is
+  bisected to the largest value whose every block finishes within the deadline
+  (zero overruns). The headline is `k * n` and how it scales with `k`. The
+  curve around the fit is reported so the marginal cost of the n-th instance is
+  visible, not just the integer.
+- **coexistence(w)** — the audible instance on its own core and `w` warm
+  instances on the others, all paced. The audible instance's mean, p99 and max
+  against running alone, the cost multiplier, and whether the warm ones keep
+  up.
+- **activation** — with the audible instance still playing, a warm core brings
+  a model up cold (create + prewarm + catch up) and resident (catch up only).
+  The time to ready, and the audible instance's p99/max during the burst.
+
+The bar is deliberately different from the WaveNet protocol: no tightest-70 %
+window, because the tail is the subject. A trial fits only when every block is
+within its deadline. The cores are pinned and `SCHED_FIFO`-scheduled, and the
+report records the **observed** affinity, policy and priority — a requested
+pin that did not happen is an error, not a footnote. Parity against a solo
+reference is part of every result: a capacity that rose because the model
+stopped doing the work is a failure, not an improvement.
+
+The counters are taken on a short **unpaced** pass after each paced window.
+`nb::Counters` scales a count by `time_running / time_enabled`; bracketing a
+paced window would divide every count by its duty cycle, not by multiplexing.
+The pass has the same instances and runs immediately after the window, with
+every worker's window ending on the same absolute deadline, so the passes
+overlap.
+
+Run it on the Pi through the render-core slice:
+
+```bash
+cmake -S . -B build-benchmark -DCMAKE_BUILD_TYPE=Release \
+    -DNAMBENCH_BUILD_BENCHMARK=ON
+cmake --build build-benchmark --target nam_multimodel --parallel 4
+
+sudo pedal-rt ./build-benchmark/nam_multimodel \
+    --model nam-files/Ampeg\ SVT\ -\ Gain\ 10\ Ultra\ Lo\ and\ Hi\ MD\ 421.nam \
+    --audio audio-input/input.wav \
+    --submodel widest --variants a2_fast,a2_planar,t3k_embedded \
+    --timing-seconds 30 --counters default \
+    --output benchmark-results/pi500-multimodel.json
+```
+
+The default CPU plan is the machine's **isolated** cores (`/sys/devices/system/cpu/isolated`,
+`3,2` on piv), because those are the render cores. A FIFO worker on a housekeeping core
+cannot be preempted by sshd, the network stack or systemd, so it does not measure the
+machine — it makes it unreachable. The tool refuses `--priority 80` on a non-isolated CPU
+and names the two ways forward: use the render cores, or measure the housekeeping ones
+deliberately with `--priority 0`. The k=3,4 capacity points that need the housekeeping
+cores are therefore a separate `--priority 0` diagnostic, labelled as such, not part of
+the shipping series.
+
+`--list-cpus` prints the online, affinity and isolated sets and the plan the
+default would use, without measuring. A plain login on the Pi is confined to
+CPUs 0-1 (`user.slice`'s `AllowedCPUs`), and `taskset -c 0-3` fails there; the
+tool refuses to run with an affinity that excludes the requested CPUs and names
+`sudo pedal-rt`, which is the only slice that may use the render cores. The same
+applies to the older `--cpu-set 0-3` advice: from a login it cannot pin, so run
+those measurements under `sudo pedal-rt` too.
+
+`Scripts/track-benchmark.sh --multimodel` does the build, the measurement, the
+Bencher Metric Format conversion and the upload, exactly as it does for the other
+drivers. On the Pi, build as yourself and measure under the slice:
+
+```bash
+./Scripts/track-benchmark.sh --multimodel --check \
+    --project nam-multimodel --branch main --hash "$(git rev-parse HEAD)"
+
+sudo -n pedal-rt ./Scripts/track-benchmark.sh --multimodel --rt --no-build \
+    --project nam-multimodel --testbed pi500 --branch main --hash <sha> \
+    --submodels widest,narrowest --timing-seconds 30
+```
+
+The results go to a project of their own, `nam-multimodel`, because they are a
+different subject measured the same way — the same reason impulse responses have
+`nam-ir`. One benchmark per `(model, configuration, engine)`:
+`a2_standard.2c/a2_planar` is two cores loaded, `a2_standard.w1/a2_planar` is one
+warm neighbour, `a2_standard.cold/a2_planar` is a cold activation. The
+configuration is in the model half so the existing plot grouping gives one chart
+per configuration with the engines compared on it.
+
+Bencher has no N axis: plots are date-time. The capacity curve is therefore a
+family of series (`.1c` … `.4c`), each tracked over commits, and the curve
+itself is read from the latest values and from
+[`MULTIMODEL-PATH.md`](MULTIMODEL-PATH.md)'s table. The measures and their unit
+commands are:
+
+| measure | unit | what it is |
+|---|---|---|
+| `instances_per_core` | instances | the largest `n` whose every block fits |
+| `instances_total` | instances | `k * n`, the box's capacity at that `k` |
+| `core_percent_per_instance` | % of one core | the measured per-instance cost at the fit |
+| `live_cost_multiplier` | x | audible cost with `w` warm, against solo |
+| `live_p99_percent` | % of the block deadline | the audible p99, with warm and during activation |
+| `ready_ms` | ms | cold or resident time to ready |
+
+```bash
+bencher measure update --units 'instances' nam-multimodel instances-per-core
+bencher measure update --units 'instances' nam-multimodel instances-total
+bencher measure update --units '% of one core' nam-multimodel core-percent-per-instance
+bencher measure update --units 'x' nam-multimodel live-cost-multiplier
+bencher measure update --units '% of the block deadline' nam-multimodel live-p99-percent
+bencher measure update --units 'ms' nam-multimodel ready-ms
+```
+
+What it is not: a live render-path test. It is an offline, paced measurement of
+CPU cost and deadline margin, like every other number here; the xrun rate and
+the daemon's switch belong to namchain's soak. It copies one model, not a
+pedal's bank of different ones, and it does not `mlockall` — the working-set
+report says what it held. A warm-thread lag is a result, not a failure: the warm
+work is allowed to fall a block behind.
 
 ## Impulse responses
 

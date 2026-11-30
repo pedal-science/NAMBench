@@ -188,6 +188,33 @@ The same line-up is ported to 32-bit ARMv7 — the RK3288 in the HeadRush Core a
 Prime — where the planar gate selects on NEON and FMA on 32-bit ARM too; see
 [the ARMv7 kernel lab](#the-armv7-kernel-lab) below.
 
+## How many models at once
+
+`core_percent` is one instance, alone; `100 / core_percent` is the count that
+would fit with no contention. The cache says that is not the capacity: an
+A2-standard instance is ~569 KiB, a Cortex-A76 core's L2 is 512 KiB and the four
+cores share 2 MiB of L3. `nam_multimodel` measures the real thing — the largest
+number of instances whose every block meets the deadline on `k` cores, what warm
+neighbours cost the audible instance, and what bringing one up at the last
+moment costs it:
+
+```bash
+cmake --build build-benchmark --target nam_multimodel --parallel 4
+sudo pedal-rt ./build-benchmark/nam_multimodel \
+    --model nam-files/... --audio audio-input/input.wav \
+    --submodel widest
+```
+
+The default CPU plan is the isolated render cores; a FIFO worker on a housekeeping core
+would starve sshd and the network, so the tool refuses it.
+
+On the Pi it must run in `pedal-rt.slice` (`sudo pedal-rt`): a login is confined
+to the housekeeping cores. `Scripts/track-benchmark.sh --multimodel` builds,
+measures and uploads it to the `nam-multimodel` Bencher project. The protocol,
+the measures and the limits are in
+[BENCHMARKING.md](BENCHMARKING.md#how-many-models-at-once); the measured numbers
+are in [MULTIMODEL-PATH.md](MULTIMODEL-PATH.md).
+
 ## Impulse responses
 
 A second subject, measured by the same protocol on the same machines:

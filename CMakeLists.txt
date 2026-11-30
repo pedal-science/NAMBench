@@ -715,6 +715,44 @@ if(NAMBENCH_BUILD_BENCHMARK)
 	endif()
 
 	# -----------------------------------------------------------------------
+	# The multi-model benchmark.
+	#
+	# Same engine libraries, same shims, same protocol primitives as
+	# nam_benchmark; what differs is what a pass is: k cores each rendering n
+	# instances at the block deadline, plus the warm-neighbour and activation
+	# experiments. It measures whole engines only, so it carries no lab
+	# definitions.
+	add_executable(nam_multimodel
+		"${NB_ROOT}/Tools/nam_multimodel.cpp"
+		"${NB_ROOT}/Tools/nb_counters.cpp")
+
+	target_include_directories(nam_multimodel PRIVATE "${NB_ROOT}/Sources/Shim")
+	target_link_libraries(nam_multimodel PRIVATE nb_conformance_flags ${NB_ENGINE_LIBRARIES})
+	if(NB_BUILD_T3K)
+		target_compile_definitions(nam_multimodel PRIVATE NAMBENCH_HAVE_T3K=1)
+	endif()
+
+	if(NAMBENCH_BUILD_RS)
+		add_dependencies(nam_multimodel nam_rs_shim)
+		target_link_libraries(nam_multimodel PRIVATE "${NB_RS_LIB}")
+		target_compile_definitions(nam_multimodel PRIVATE NAMBENCH_HAVE_RS=1)
+		add_custom_command(TARGET nam_multimodel POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different
+				"${NB_RS_LIB}" "$<TARGET_FILE_DIR:nam_multimodel>/${NB_RS_LIB_NAME}"
+			VERBATIM)
+	endif()
+
+	if(APPLE)
+		set_target_properties(nam_multimodel PROPERTIES
+			BUILD_RPATH "@loader_path"
+			INSTALL_RPATH "@loader_path")
+	else()
+		set_target_properties(nam_multimodel PROPERTIES
+			BUILD_RPATH "$ORIGIN"
+			INSTALL_RPATH "$ORIGIN")
+	endif()
+
+	# -----------------------------------------------------------------------
 	# The impulse-response benchmark.
 	#
 	# Same shape as the engine libraries above and for the same reason: two

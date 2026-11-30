@@ -136,13 +136,46 @@ P99_PLOT_STYLE = {**PLOT_STYLE, "lower_value": False, "upper_value": False}
 # indices are positions on the dashboard: sorting by name would put
 # block_p99_percent ahead of it, shift every existing plot by one, and rewrite
 # the whole dashboard the first time this ran.
-MEASURES: dict[str, dict[str, Any]] = {
+WAVENET_MEASURES: dict[str, dict[str, Any]] = {
     "core_percent": {"threshold": THRESHOLD_MODEL, "style": PLOT_STYLE, "suffix": ""},
     "block_p99_percent": {
         "threshold": P99_THRESHOLD_MODEL,
         "style": P99_PLOT_STYLE,
         "suffix": " p99 block",
     },
+}
+
+# The multi-model project's measures. Same model per measure, different
+# quantities: a count of instances is not a percentage, and a count has no
+# interval to draw, so the capacity and coexistence series get no bars.
+COUNT_PLOT_STYLE = {**PLOT_STYLE, "lower_value": False, "upper_value": False}
+MULTIMODEL_MEASURES: dict[str, dict[str, Any]] = {
+    "instances_per_core": {
+        "threshold": THRESHOLD_MODEL,
+        "style": COUNT_PLOT_STYLE,
+        "suffix": " capacity",
+    },
+    "instances_total": {
+        "threshold": THRESHOLD_MODEL,
+        "style": COUNT_PLOT_STYLE,
+        "suffix": " total capacity",
+    },
+    "core_percent_per_instance": {
+        "threshold": THRESHOLD_MODEL,
+        "style": PLOT_STYLE,
+        "suffix": " per-instance cost",
+    },
+    "live_cost_multiplier": {
+        "threshold": THRESHOLD_MODEL,
+        "style": COUNT_PLOT_STYLE,
+        "suffix": " coexistence",
+    },
+    "live_p99_percent": {
+        "threshold": P99_THRESHOLD_MODEL,
+        "style": P99_PLOT_STYLE,
+        "suffix": " live p99",
+    },
+    "ready_ms": {"threshold": THRESHOLD_MODEL, "style": PLOT_STYLE, "suffix": " ready"},
 }
 
 
@@ -238,6 +271,7 @@ def sync_thresholds(
     branch: str,
     testbeds: list[dict[str, Any]],
     measures: dict[str, str],
+    measures_table: dict[str, dict[str, Any]],
     dry_run: bool,
 ) -> None:
     """One threshold per (branch, testbed, measure), for each measure present.
@@ -249,7 +283,7 @@ def sync_thresholds(
     """
     listed = listing(project, "threshold")
 
-    for measure_name, spec in MEASURES.items():
+    for measure_name, spec in measures_table.items():
         if measure_name not in measures:
             print(f"threshold {measure_name}: no such measure in {project} yet; skipping")
             continue
@@ -337,6 +371,7 @@ def sync_plots(
     testbeds: list[dict[str, Any]],
     benchmarks: list[dict[str, Any]],
     measures: dict[str, str],
+    measures_table: dict[str, dict[str, Any]],
     dry_run: bool,
 ) -> None:
     """Pin one plot per (measure, testbed, model).
@@ -345,7 +380,7 @@ def sync_plots(
     plot index is a single 0..64 space shared by every plot in the project.
     Assigning indices per measure would have each pass renumber the other's.
     """
-    uuid_of_measure = {name: measures[name] for name in MEASURES if name in measures}
+    uuid_of_measure = {name: measures[name] for name in measures_table if name in measures}
     if not uuid_of_measure:
         print("no plots: the project has none of the measures this script manages")
         return
@@ -421,14 +456,14 @@ def sync_plots(
     # Measure first, in MEASURES order, so core_percent keeps the indices it has
     # and a measure added later lands after everything already on the dashboard
     # instead of pushing it all down.
-    measure_order = list(MEASURES)
+    measure_order = list(measures_table)
 
     def order(key: tuple[str, str, str]) -> tuple[int, str, str]:
         return (measure_order.index(key[0]), key[1], key[2])
 
     for index, key in enumerate(sorted(wanted, key=order)):
         measure_name, testbed_slug, model = key
-        style = MEASURES[measure_name]["style"]
+        style = measures_table[measure_name]["style"]
         series = wanted[key]
         current = existing.get(key)
         # Testbed first, so the list sorts into one block per machine — which is
@@ -437,7 +472,7 @@ def sync_plots(
         title = (
             current["title"]
             if current and current.get("title")
-            else f"{testbed_slug} : {model}{MEASURES[measure_name]['suffix']}"
+            else f"{testbed_slug} : {model}{measures_table[measure_name]['suffix']}"
         )
         if len(title) > 64:
             print(f"skipping plot {title!r}: Bencher titles are limited to 64 characters")
@@ -512,6 +547,7 @@ def sync_ir_plots(
     testbeds: list[dict[str, Any]],
     benchmarks: list[dict[str, Any]],
     measures: dict[str, str],
+    measures_table: dict[str, dict[str, Any]],
     dry_run: bool,
 ) -> None:
     """Pin one plot per testbed: mean and p99, upstream and FFT, 8192 taps.
@@ -520,7 +556,7 @@ def sync_ir_plots(
     series alike, so bars for the mean would be the odd one out on a chart
     that is about the gap between two lines.
     """
-    wanted_measures = [measures[m] for m in MEASURES if m in measures]
+    wanted_measures = [measures[m] for m in measures_table if m in measures]
     uuid_of_name = {b["name"]: b["uuid"] for b in benchmarks}
     wanted_benchmarks = [uuid_of_name[n] for n in IR_PLOT_BENCHMARKS if n in uuid_of_name]
     if not wanted_benchmarks:
@@ -591,7 +627,12 @@ def sync_ir_plots(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--project", default=os.environ.get("BENCHER_PROJECT", ""))
+    parser.add_argument(
+        "--project",
+        default=None,
+        help="Bencher project (default: BENCHER_PROJECT, or BENCHER_MULTIMODEL_PROJECT / "
+        "nam-multimodel with --multimodel)",
+    )
     parser.add_argument(
         "--branch",
         default="main",
@@ -605,7 +646,14 @@ def main() -> int:
         action="store_true",
         help="an impulse-response project: one plot per testbed at 8192 taps",
     )
+    parser.add_argument(
+        "--multimodel",
+        action="store_true",
+        help="a multi-model project: capacity, coexistence and activation measures",
+    )
     args = parser.parse_args()
+    if args.ir and args.multimodel:
+        die("--ir and --multimodel are different projects; pick one")
 
     # The working directory, then the checkout — the same two places
     # Scripts/track-benchmark.sh looks, so running this by hand after a run
@@ -614,7 +662,10 @@ def main() -> int:
         load_dotenv(candidate / ".env")
 
     if not args.project:
-        args.project = os.environ.get("BENCHER_PROJECT", "")
+        if args.multimodel:
+            args.project = os.environ.get("BENCHER_MULTIMODEL_PROJECT") or "nam-multimodel"
+        else:
+            args.project = os.environ.get("BENCHER_PROJECT", "")
 
     if not args.project:
         die("no Bencher project.\n  Pass --project <slug>, or: export BENCHER_PROJECT=<slug>")
@@ -642,20 +693,21 @@ def main() -> int:
     # Which of the measures this script manages the project actually has. A
     # measure exists once a run has uploaded one, so a project that has never
     # seen an impulse-response run simply has no block_p99_percent to watch.
+    measures_table = MULTIMODEL_MEASURES if args.multimodel else WAVENET_MEASURES
     listed = listing(args.project, "measure")
-    measures = {m["name"]: m["uuid"] for m in listed if m["name"] in MEASURES}
+    measures = {m["name"]: m["uuid"] for m in listed if m["name"] in measures_table}
     if not measures:
         die(
-            f"{args.project} has none of {', '.join(MEASURES)}; upload a run before syncing"
+            f"{args.project} has none of {', '.join(measures_table)}; upload a run before syncing"
         )
 
     if not args.skip_thresholds:
-        sync_thresholds(args.project, args.branch, testbeds, measures, args.dry_run)
+        sync_thresholds(args.project, args.branch, testbeds, measures, measures_table, args.dry_run)
 
     if not args.skip_plots:
         (sync_ir_plots if args.ir else sync_plots)(
             args.project, branch, testbeds, listing(args.project, "benchmark"),
-            measures, args.dry_run,
+            measures, measures_table, args.dry_run,
         )
 
     if args.dry_run:

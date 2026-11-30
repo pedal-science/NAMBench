@@ -162,7 +162,7 @@ jobs:
           cmake -S . -B build-benchmark \
             -DCMAKE_BUILD_TYPE=Release \
             -DNAMBENCH_BUILD_BENCHMARK=ON
-          cmake --build build-benchmark --target nam_benchmark --parallel 4
+          cmake --build build-benchmark --target nam_benchmark nam_multimodel --parallel 4
 
       - name: Measure (portable)
         if: matrix.driver == 'portable'

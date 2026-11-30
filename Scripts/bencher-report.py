@@ -228,9 +228,108 @@ def convert_ir(report: dict[str, Any], prefix: str) -> tuple[dict[str, Any], lis
     return bmf, skipped
 
 
+def convert_multimodel(report: dict[str, Any], prefix: str) -> tuple[dict[str, Any], list[str]]:
+    """Convert a `nam_multimodel` report.
+
+    Benchmark names are `<model>.<configuration>/<engine>`:
+
+        a2_standard.2c/a2_planar       capacity with two cores loaded
+        a2_standard.w1/a2_planar       the audible instance with one warm one
+        a2_standard.cold/a2_planar     cold activation beside the audible one
+
+    The configuration is in the *model* half so the existing plot grouping
+    keeps one chart per configuration with the engines compared on it. The
+    capacity curve across configurations is a family of series, not an axis:
+    Bencher plots are date-time, and the curve is read from the latest values
+    (and from MULTIMODEL-PATH.md's table), while each series is a regression
+    signal in its own right.
+    """
+    submodel = submodel_name(report)
+    block_size = report.get("config", {}).get("blockSize")
+    if block_size and block_size != DEFAULT_BLOCK_SIZE and not prefix:
+        print(
+            f"warning: this run used {block_size}-frame blocks, not "
+            f"{DEFAULT_BLOCK_SIZE}. Block size is not part of the benchmark name, so "
+            f"these results would be recorded on top of the {DEFAULT_BLOCK_SIZE}-frame "
+            f"series as though they were comparable.\n"
+            f"  Separate them with:  --prefix 'block{block_size}/'",
+            file=sys.stderr,
+        )
+
+    bmf: dict[str, Any] = {}
+    skipped: list[str] = []
+
+    for result in report.get("capacity", []):
+        variant = result.get("variant", "?")
+        cores = int(result.get("cores", 0))
+        instances = int(result.get("instancesPerCore", 0))
+        name = f"{prefix}{submodel}.{cores}c/{variant}"
+        if not result.get("fits", False) or instances < 1:
+            skipped.append(f"{name} ({result.get('failure', 'no instances fit')})")
+            continue
+        measures: dict[str, Any] = {
+            "instances_per_core": {"value": float(instances)},
+            "instances_total": {"value": float(instances * cores)},
+        }
+        per_instance = result.get("corePercentPerInstance")
+        if per_instance and per_instance > 0:
+            measure: dict[str, float] = {"value": float(per_instance)}
+            low = result.get("perInstanceMin")
+            high = result.get("perInstanceMax")
+            if low and high and low > 0 and high >= low:
+                measure["lower_value"] = float(low)
+                measure["upper_value"] = float(high)
+            measures["core_percent_per_instance"] = measure
+        bmf[name] = measures
+
+    for result in report.get("coexistence", []):
+        variant = result.get("variant", "?")
+        warm = int(result.get("warmInstances", 0))
+        name = f"{prefix}{submodel}.w{warm}/{variant}"
+        if not result.get("ok", False):
+            skipped.append(f"{name} ({result.get('failure', 'not measured')})")
+            continue
+        multiplier = result.get("costMultiplier")
+        p99 = result.get("activeP99Percent")
+        if not multiplier or multiplier <= 0:
+            skipped.append(f"{name} (no usable cost multiplier)")
+            continue
+        measures = {"live_cost_multiplier": {"value": float(multiplier)}}
+        if p99 is not None and p99 > 0:
+            measures["live_p99_percent"] = {"value": float(p99)}
+        bmf[name] = measures
+
+    for result in report.get("activation", []):
+        variant = result.get("variant", "?")
+        kind = result.get("kind", "?")
+        name = f"{prefix}{submodel}.{kind}/{variant}"
+        if not result.get("ok", False):
+            skipped.append(f"{name} ({result.get('failure', 'not measured')})")
+            continue
+        median = result.get("readyMsMedian")
+        if not median or median <= 0:
+            skipped.append(f"{name} (no usable ready time)")
+            continue
+        measure = {"value": float(median)}
+        low = result.get("readyMsMin")
+        high = result.get("readyMsMax")
+        if low and high and low > 0 and high >= low:
+            measure["lower_value"] = float(low)
+            measure["upper_value"] = float(high)
+        measures = {"ready_ms": measure}
+        p99 = result.get("activeP99PercentDuring")
+        if p99 is not None and p99 > 0:
+            measures["live_p99_percent"] = {"value": float(p99)}
+        bmf[name] = measures
+
+    return bmf, skipped
+
+
 def convert(report: dict[str, Any], prefix: str) -> tuple[dict[str, Any], list[str]]:
     if report.get("producer") == "nam_ir_benchmark":
         return convert_ir(report, prefix)
+    if report.get("producer") == "nam_multimodel":
+        return convert_multimodel(report, prefix)
 
     submodel = submodel_name(report)
 

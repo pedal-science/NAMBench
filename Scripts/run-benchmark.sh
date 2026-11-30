@@ -62,6 +62,8 @@ MODEL=""
 AUDIO="${REPO_ROOT}/audio-input/input.wav"
 SUBMODELS="widest,narrowest"
 IR=0
+MULTIMODEL=0
+RT=0
 VARIANTS=""
 TAPS="256,512,1024,2048,4096,8192"
 BLOCKS="64"
@@ -87,6 +89,8 @@ while [ $# -gt 0 ]; do
 		--audio) AUDIO="$2"; shift 2 ;;
 		--submodels) SUBMODELS="$2"; shift 2 ;;
 		--ir) IR=1; shift ;;
+		--multimodel) MULTIMODEL=1; shift ;;
+		--rt) RT=1; shift ;;
 		--variants) VARIANTS="$2"; shift 2 ;;
 		--taps) TAPS="$2"; shift 2 ;;
 		--blocks) BLOCKS="$2"; shift 2 ;;
@@ -97,12 +101,22 @@ while [ $# -gt 0 ]; do
 		--no-governor) TOUCH_GOVERNOR=0; shift ;;
 		--keep-governor) RESTORE_GOVERNOR=0; shift ;;
 		--) shift; EXTRA=("$@"); break ;;
-		-h|--help) sed -n '2,56p' "${BASH_SOURCE[0]}"; exit 0 ;;
+		-h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' \
+			"${BASH_SOURCE[0]}"; exit 0 ;;
 		*) die "unknown option $1" ;;
 	esac
 done
 
-if [ "${IR}" -eq 1 ]; then
+if [ "${MULTIMODEL}" -eq 1 ] && [ "${IR}" -eq 1 ]; then
+	die "--ir and --multimodel are different subjects; pick one"
+fi
+
+if [ "${MULTIMODEL}" -eq 1 ]; then
+	[ -z "${CPU_SET}" ] || die "--multimodel owns the per-thread CPU plan; pass the tool's
+  --cpus through after -- instead of --cpu-set:
+      Scripts/run-benchmark.sh --multimodel ... -- --cpus 3,2,1,0"
+	TARGET="nam_multimodel"
+elif [ "${IR}" -eq 1 ]; then
 	TARGET="nam_ir_benchmark"
 	# Every block size produces the same benchmark names, so merging two of them
 	# into one BMF would silently keep whichever came last. Caught here rather
@@ -116,6 +130,9 @@ if [ "${IR}" -eq 1 ]; then
 else
 	TARGET="nam_benchmark"
 fi
+# Absolute: the driver may be launched through sudo pedal-rt (systemd-run), and a
+# relative path would then be resolved somewhere other than this checkout.
+BUILD_DIR="$(cd "${BUILD_DIR}" 2>/dev/null && pwd || printf '%s' "${BUILD_DIR}")"
 BINARY="${BUILD_DIR}/${TARGET}"
 [ -x "${BINARY}" ] || die "no ${TARGET} at ${BINARY}
   Build it with:
@@ -391,15 +408,26 @@ fi
 # --- Run --------------------------------------------------------------------
 
 RUNNER=()
+if [ "${RT}" -eq 1 ]; then
+	command -v pedal-rt >/dev/null 2>&1 \
+		|| die "--rt needs pedal-rt (the pedal's pedal-rt.slice helper)"
+	sudo -n pedal-rt true >/dev/null 2>&1 \
+		|| die "--rt needs passwordless sudo for pedal-rt; check with: sudo -n pedal-rt true"
+	RUNNER=(sudo -n pedal-rt)
+	log "running the driver in pedal-rt.slice (sudo -n pedal-rt)"
+fi
 if [ -n "${CPU_SET}" ]; then
+	[ "${MULTIMODEL}" -eq 0 ] || die "--cpu-set cannot be combined with --multimodel"
 	command -v taskset >/dev/null 2>&1 \
 		|| die "--cpu-set needs taskset (apt install util-linux)"
-	RUNNER=(taskset -c "${CPU_SET}")
+	RUNNER=(${RUNNER[@]+"${RUNNER[@]}"} taskset -c "${CPU_SET}")
 	log "pinned to CPUs ${CPU_SET}"
 fi
 
 if [ "${IR}" -eq 1 ]; then
 	log "impulse responses of ${TAPS} taps"
+elif [ "${MULTIMODEL}" -eq 1 ]; then
+	log "multi-model capacity, coexistence and activation"
 else
 	log "model $(basename "${MODEL}")"
 fi
@@ -454,6 +482,16 @@ for ITEM in ${LOOP}; do
 			${VARIANTS:+--variants "${VARIANTS}"} \
 			--taps "${TAPS}" \
 			--blocks "${ITEM}" \
+			--output "${REPORT}" \
+			--note "${NOTE}" \
+			${EXTRA[@]+"${EXTRA[@]}"}
+	elif [ "${MULTIMODEL}" -eq 1 ]; then
+		REPORT="${OUTPUT_DIR}/${HOST}-${STAMP}-multimodel-${ITEM}.json"
+		log "measuring multimodel, ${ITEM}"
+		${RUNNER[@]+"${RUNNER[@]}"} "${BINARY}" \
+			--model "${MODEL}" \
+			--audio "${AUDIO}" \
+			--submodel "${ITEM}" \
 			--output "${REPORT}" \
 			--note "${NOTE}" \
 			${EXTRA[@]+"${EXTRA[@]}"}
@@ -541,7 +579,7 @@ if [ -n "${BMF}" ]; then
   here describes one machine"
 	elif [ "${#REPORTS[@]}" -eq 0 ]; then
 		warn "not writing BMF: no reports were produced"
-	elif [ "${STATUS}" -ne 0 ] && [ "${IR}" -eq 0 ]; then
+	elif [ "${STATUS}" -ne 0 ] && [ "${IR}" -eq 0 ] && [ "${MULTIMODEL}" -eq 0 ]; then
 		warn "not writing BMF: at least one variant produced no trustworthy result"
 	else
 		[ "${STATUS}" -eq 0 ] || warn "some subjects were rejected; they are omitted

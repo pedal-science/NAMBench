@@ -32,7 +32,9 @@
 #   Scripts/track-benchmark.sh [options] [-- <extra driver arguments>]
 #
 #   --project SLUG      Bencher project (default: $BENCHER_PROJECT, or with
-#                       --ir $BENCHER_IR_PROJECT, else nam-ir)
+#                       --ir $BENCHER_IR_PROJECT, else nam-ir; with
+#                       --multimodel $BENCHER_MULTIMODEL_PROJECT, else
+#                       nam-multimodel)
 #   --testbed NAME      this machine's testbed (default: detected, see below)
 #   --branch NAME       branch to record against (default: the current one)
 #   --hash SHA          commit to attribute the result to (default: HEAD).
@@ -46,6 +48,14 @@
 #                       Always the portable driver, on every platform — the
 #                       Xcode CLI has no IR mode — so the Mac's IR numbers come
 #                       from the same binary the Pi's do.
+#   --multimodel        measure how many NAM instances fit, what warm
+#                       neighbours cost, and what an activation costs.
+#                       Always the portable driver (nam_multimodel). On the Pi
+#                       pass --rt so the driver runs in pedal-rt.slice.
+#   --rt                run the driver via `sudo pedal-rt` (piv's render-core
+#                       slice); forwarded to run-benchmark.sh.
+#   --no-build          skip the cmake build (use an existing binary); for the
+#                       build-as-you, measure-as-root flow.
 #   --taps LIST         --ir only: IR lengths (default
 #                       256,512,1024,2048,4096,8192)
 #   --timing-seconds N  timing window per variant (default: 30)
@@ -71,6 +81,9 @@ BRANCH=""
 HASH=""
 SUBMODELS="widest,narrowest"
 IR=0
+MULTIMODEL=0
+RT=0
+NO_BUILD=0
 TAPS="256,512,1024,2048,4096,8192"
 TIMING="30"
 CPU_SET=""
@@ -171,6 +184,9 @@ while [ $# -gt 0 ]; do
 		--hash) HASH="$2"; shift 2 ;;
 		--submodels) SUBMODELS="$2"; shift 2 ;;
 		--ir) IR=1; shift ;;
+		--multimodel) MULTIMODEL=1; shift ;;
+		--rt) RT=1; shift ;;
+		--no-build) NO_BUILD=1; shift ;;
 		--taps) TAPS="$2"; shift 2 ;;
 		--timing-seconds) TIMING="$2"; shift 2 ;;
 		--cpu-set) CPU_SET="$2"; shift 2 ;;
@@ -196,6 +212,8 @@ load_dotenv "${INVOKED_FROM}/.env"
 if [ -z "${PROJECT}" ]; then
 	if [ "${IR}" -eq 1 ]; then
 		PROJECT="${BENCHER_IR_PROJECT:-nam-ir}"
+	elif [ "${MULTIMODEL}" -eq 1 ]; then
+		PROJECT="${BENCHER_MULTIMODEL_PROJECT:-nam-multimodel}"
 	else
 		PROJECT="${BENCHER_PROJECT:-}"
 	fi
@@ -205,11 +223,12 @@ fi
 #
 # The driver is resolved once, here, rather than re-derived from `uname` at each
 # place that needs it.
-if [ "${IR}" -eq 1 ]; then
-	# The Xcode CLI measures WaveNet engines and nothing else, so an IR run uses
-	# the portable driver everywhere. That is not a compromise on the Mac: every
-	# testbed's IR numbers then come from one binary built from one source, which
-	# is exactly what the WaveNet side gives up by having two drivers at all.
+if [ "${IR}" -eq 1 ] || [ "${MULTIMODEL}" -eq 1 ]; then
+	# The Xcode CLI measures WaveNet engines and nothing else, so an IR or
+	# multi-model run uses the portable driver everywhere. That is not a
+	# compromise on the Mac: every testbed's numbers then come from one binary
+	# built from one source, which is exactly what the WaveNet side gives up by
+	# having two drivers at all.
 	DRIVER="portable"
 else
 	case "$(uname -s)" in
@@ -456,10 +475,11 @@ if [ "${CHECK}" -eq 1 ]; then
 	printf '  branch   %s%s\n' "${BRANCH}" "${HASH:+ @ ${HASH:0:12}}"
 	printf '  key      %s\n' "${DOTENV_LOADED:-the environment}"
 	[ "${IR}" -eq 1 ] && printf '  subject  %s\n' "impulse responses of ${TAPS} taps"
+	[ "${MULTIMODEL}" -eq 1 ] && printf '  subject  %s\n' "multi-model capacity, coexistence and activation"
 	case "${DRIVER}" in
 		xcode) printf '  driver   %s\n' "nambench (Xcode)" ;;
 		portable) printf '  driver   %s\n' \
-			"$([ "${IR}" -eq 1 ] && echo nam_ir_benchmark || echo nam_benchmark) (portable)" ;;
+			"$([ "${MULTIMODEL}" -eq 1 ] && echo nam_multimodel || { [ "${IR}" -eq 1 ] && echo nam_ir_benchmark || echo nam_benchmark; }) (portable)" ;;
 	esac
 	log "nothing was measured and nothing was uploaded"
 	exit 0
@@ -521,22 +541,33 @@ case "${DRIVER}" in
 	portable)
 		if [ "${IR}" -eq 1 ]; then
 			TARGET="nam_ir_benchmark"
+		elif [ "${MULTIMODEL}" -eq 1 ]; then
+			TARGET="nam_multimodel"
 		else
 			TARGET="nam_benchmark"
 		fi
 		log "driver: ${TARGET} (portable)"
-		cmake -S . -B build-benchmark -DCMAKE_BUILD_TYPE=Release \
-			-DNAMBENCH_BUILD_BENCHMARK=ON >/dev/null
-		cmake --build build-benchmark --target "${TARGET}" --parallel "$(build_jobs)" >/dev/null
+		if [ "${NO_BUILD}" -eq 0 ]; then
+			cmake -S . -B build-benchmark -DCMAKE_BUILD_TYPE=Release \
+				-DNAMBENCH_BUILD_BENCHMARK=ON >/dev/null
+			cmake --build build-benchmark --target "${TARGET}" --parallel "$(build_jobs)" >/dev/null
+		else
+			[ -x "build-benchmark/${TARGET}" ] \
+				|| die "--no-build: no build-benchmark/${TARGET}; build it first"
+		fi
 		RUN=(./Scripts/run-benchmark.sh
 			--build-dir build-benchmark
 			--output-dir "$(dirname "${REPORT}")"
 			--bmf "${BMF}")
 		if [ "${IR}" -eq 1 ]; then
 			RUN=("${RUN[@]}" --ir --taps "${TAPS}")
+		elif [ "${MULTIMODEL}" -eq 1 ]; then
+			[ -z "${CPU_SET}" ] || die "--multimodel owns the CPU plan; pass --cpus after -- instead"
+			RUN=("${RUN[@]}" --multimodel --submodels "${SUBMODELS}")
 		else
 			RUN=("${RUN[@]}" --submodels "${SUBMODELS}")
 		fi
+		[ "${RT}" -eq 1 ] && RUN=("${RUN[@]}" --rt)
 		[ -n "${CPU_SET}" ] && RUN=("${RUN[@]}" --cpu-set "${CPU_SET}")
 		RUN=("${RUN[@]}" -- --timing-seconds "${TIMING}" ${EXTRA[@]+"${EXTRA[@]}"})
 		# An IR run exits non-zero when any one of its subjects was rejected,
@@ -545,7 +576,7 @@ case "${DRIVER}" in
 		# would otherwise stop with every other good measurement in hand and
 		# upload none of them. A run the clock moved under writes no BMF at all,
 		# so it still stops — one line further down.
-		if [ "${IR}" -eq 1 ]; then
+		if [ "${IR}" -eq 1 ] || [ "${MULTIMODEL}" -eq 1 ]; then
 			set +e
 			"${RUN[@]}"
 			RUN_STATUS=$?
@@ -606,6 +637,7 @@ if [ "${SYNC}" -eq 1 ]; then
 	log "syncing thresholds and plots"
 	SYNC_ARGS=(--project "${PROJECT}" --branch "${BRANCH}")
 	[ "${IR}" -eq 1 ] && SYNC_ARGS+=(--ir)
+	[ "${MULTIMODEL}" -eq 1 ] && SYNC_ARGS+=(--multimodel)
 	# Plots are pinned, project-wide, and capped at 64, so they follow main
 	# only; a branch still gets thresholds, and its data can be plotted ad hoc.
 	[ "${BRANCH}" = "main" ] || SYNC_ARGS+=(--skip-plots)
