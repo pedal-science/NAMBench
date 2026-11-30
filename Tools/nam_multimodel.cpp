@@ -1014,6 +1014,7 @@ struct Runner
       total.lateBlocks += worker.lateBlocks;
       meanSum += worker.meanNs;
       coreSum += worker.corePercentPerInstance;
+      total.p50Ns = std::max(total.p50Ns, worker.p50Ns);
       total.p99Ns = std::max(total.p99Ns, worker.p99Ns);
       total.maxNs = std::max(total.maxNs, worker.maxNs);
       minInstance = std::min(minInstance, worker.perInstanceMin);
@@ -1182,32 +1183,70 @@ CapacityResult measure_capacity(Runner& runner, int k)
   }
 
   // Confirm at the full window, stepping down if the probe flattered it.
-  // The 30 s window at the cliff is where the tail shows, and it is systematic
-  // rather than transient: the n-th instance's cost is what it is. So the
-  // confirmation steps down one n per attempt rather than retrying the same fit
-  // for another 30 s. (The short probes are retried; see run_probe.)
-  int fit = best;
+  // The 30 s window at the cliff is where the tail shows. The short probes are
+  // optimistic by a few n, so the confirmation first steps down one n at a
+  // time; if four steps are not enough (the probes found the top of the ladder
+  // rather than the cliff), it bisects the full window between 1 and the
+  // ladder's best. A fit that only exists on paper stops here rather than being
+  // published.
+  int fit = -1;
   bool confirmed = false;
-  for (int attempt = 1; attempt <= 4 && fit >= 1; attempt++)
+  for (int step = 0; step < 4 && best - step >= 1; step++)
   {
-    result.attempts = attempt;
-    TrialStats trial = runner.trial(k, fit, config.timingSeconds, false, true);
+    const int n = best - step;
+    result.attempts++;
+    TrialStats trial = runner.trial(k, n, config.timingSeconds, false, true);
     if (runner.hardFailure)
     {
       result.failure = runner.hardMessage;
       return result;
     }
     if (!config.quiet)
-      std::printf("    confirm n=%d: %s p99 %.1f%% max %.1f%% overruns %zu\n", fit,
+      std::printf("    confirm n=%d: %s p99 %.1f%% max %.1f%% overruns %zu\n", n,
                   (trial.ok && trial.overruns == 0) ? "fits" : "FAIL", trial.blockP99Percent,
                   trial.maxNs / trial.periodNs * 100.0, trial.overruns);
     if (trial.ok && trial.overruns == 0)
     {
       result.fit = trial;
+      fit = n;
       confirmed = true;
       break;
     }
-    fit--;
+  }
+  if (!confirmed)
+  {
+    int low = 0;
+    int high = best;
+    while (high - low > 1)
+    {
+      const int middle = (low + high) / 2;
+      result.attempts++;
+      TrialStats trial = runner.trial(k, middle, config.timingSeconds, false, true);
+      if (runner.hardFailure)
+      {
+        result.failure = runner.hardMessage;
+        return result;
+      }
+      const bool passes = trial.ok && trial.overruns == 0;
+      if (!config.quiet)
+        std::printf("    bisect n=%d: %s p99 %.1f%% max %.1f%% overruns %zu\n", middle,
+                    passes ? "fits" : "FAIL", trial.blockP99Percent,
+                    trial.maxNs / trial.periodNs * 100.0, trial.overruns);
+      if (passes)
+      {
+        low = middle;
+        result.fit = trial;
+      }
+      else
+      {
+        high = middle;
+      }
+    }
+    if (low >= 1)
+    {
+      fit = low;
+      confirmed = true;
+    }
   }
   if (!confirmed || fit < 1)
   {
