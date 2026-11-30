@@ -79,6 +79,9 @@
 extern "C" {
 NB_DECLARE_VARIANT(nb_upstream)
 NB_DECLARE_VARIANT(nb_planar)
+#if defined(NAMBENCH_HAVE_A3RT)
+NB_DECLARE_VARIANT(nb_a3rt)
+#endif
 #if defined(NAMBENCH_HAVE_T3K)
 NB_DECLARE_VARIANT(nb_t3k)
 #endif
@@ -156,6 +159,7 @@ const char* engine_name(NbEngine engine)
     case NbEngineX64: return "x64";
     case NbEngineRs: return "a2_rs";
     case NbEngineT3k: return "t3k_embedded";
+    case NbEngineA3rt: return "a3rt";
     case NbEngineUnknown: break;
   }
   return "unknown";
@@ -1733,6 +1737,19 @@ std::vector<Subject> build_lineup(NbProbe probe, const Config& config)
 #endif
 
   std::vector<Subject> all;
+#if defined(NAMBENCH_HAVE_A3RT)
+  // An a3rt file is readable only by a3rt, and a3rt reads nothing else.
+  static EngineApi a3rtApi;
+  a3rtApi.name = "a3rt";
+  a3rtApi.repository = "hayai (runtime/, a3rt)";
+  a3rtApi.codePath = "Sources/A3Engines/a3rt_shim.cpp + hayai runtime/";
+  NB_FILL_BASE(a3rtApi, nb_a3rt);
+  if (probe.engine == NbEngineA3rt)
+  {
+    all.push_back({"a3rt", &a3rtApi, NbEngineA3rt, 0});
+    return all;
+  }
+#endif
   all.push_back({"a2_fast", &upstreamApi, NbEngineA2Fast, 0});
 
   constexpr bool kPlanarBuildable =
@@ -2133,6 +2150,12 @@ int main(int argc, char** argv)
     EngineApi upstream;
     upstream.name = "a2_fast";
     NB_FILL_BASE(upstream, nb_upstream);
+#if defined(NAMBENCH_HAVE_A3RT)
+    // An a3rt export (hayai's flat JSON) rather than a .nam: only a3rt can probe it.
+    const std::string head(nam.begin(), nam.begin() + std::min<size_t>(nam.size(), 64));
+    if (head.find("\"format\": \"a3rt\"") != std::string::npos)
+      NB_FILL_BASE(upstream, nb_a3rt);
+#endif
     if (upstream.probe(nam.data(), nam.size(), config.submodel, 0, &probe, err, sizeof(err)) != 0)
       die(std::string("probe failed: ") + err);
   }

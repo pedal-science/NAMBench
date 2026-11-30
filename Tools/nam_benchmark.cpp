@@ -177,6 +177,7 @@ const char* engine_name(NbEngine engine)
     case NbEngineX64: return "x64";
     case NbEngineRs: return "a2_rs";
     case NbEngineT3k: return "t3k_embedded";
+    case NbEngineA3rt: return "a3rt";
     case NbEngineUnknown: break;
   }
   return "unknown";

@@ -89,6 +89,10 @@ typedef enum NbEngine {
   /// shape it does not cover is refused rather than routed to a2_fast, so a
   /// mis-selected subject cannot quietly measure the reference twice.
   NbEngineT3k = 10,
+  /// hayai's a3rt runtime (Sources/A3Engines): A3Net graphs, which include A2 and the A3
+  /// candidates. Reads the flat a3rt JSON its exporter writes, not a .nam, so it is the only
+  /// subject when the model is an a3rt file and is never a subject otherwise.
+  NbEngineA3rt = 11,
 } NbEngine;
 
 /// Which submodel of a SlimmableContainer to run.

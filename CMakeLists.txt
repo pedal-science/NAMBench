@@ -580,6 +580,25 @@ if(NAMBENCH_BUILD_BENCHMARK)
 		list(APPEND NB_ENGINE_LIBRARIES nam_engine_t3k)
 	endif()
 
+	# hayai's a3rt runtime (A3Net graphs: A2 and the A3 candidates), opt-in by pointing
+	# NAMBENCH_A3RT_DIR at hayai's runtime/ directory. It is not a Core tree, so it is built
+	# as its own hidden-visibility library rather than through nb_add_engine_library. Flags
+	# are a3rt's own (-O3 -ffp-contract=fast, no -ffast-math), as its README specifies.
+	set(NAMBENCH_A3RT_DIR "" CACHE PATH "hayai runtime/ directory; enables the a3rt engine")
+	if(NAMBENCH_A3RT_DIR)
+		add_library(nam_engine_a3rt SHARED
+			"${NB_ROOT}/Sources/A3Engines/a3rt_shim.cpp"
+			"${NAMBENCH_A3RT_DIR}/src/engine.cpp"
+			"${NAMBENCH_A3RT_DIR}/src/model_json.cpp")
+		target_include_directories(nam_engine_a3rt PRIVATE
+			"${NB_ROOT}/Sources/Shim" "${NAMBENCH_A3RT_DIR}/include")
+		target_compile_options(nam_engine_a3rt PRIVATE -O3 -ffp-contract=fast -Wall -Wextra)
+		set_target_properties(nam_engine_a3rt PROPERTIES
+			CXX_VISIBILITY_PRESET hidden
+			VISIBILITY_INLINES_HIDDEN ON)
+		list(APPEND NB_ENGINE_LIBRARIES nam_engine_a3rt)
+	endif()
+
 	if(NB_BUILD_LABS)
 		nb_add_engine_library(nam_engine_slim
 			VENDOR upstream PREFIX nb_slim NAME slim
@@ -730,6 +749,9 @@ if(NAMBENCH_BUILD_BENCHMARK)
 	target_link_libraries(nam_multimodel PRIVATE nb_conformance_flags ${NB_ENGINE_LIBRARIES})
 	if(NB_BUILD_T3K)
 		target_compile_definitions(nam_multimodel PRIVATE NAMBENCH_HAVE_T3K=1)
+	endif()
+	if(NAMBENCH_A3RT_DIR)
+		target_compile_definitions(nam_multimodel PRIVATE NAMBENCH_HAVE_A3RT=1)
 	endif()
 
 	if(NAMBENCH_BUILD_RS)
