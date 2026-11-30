@@ -206,6 +206,23 @@ Raspberry Pi 500, Cortex-A76, GCC 13:
 Bit-identical in every one of those runs — `max|diff|` exactly zero, not a
 tolerance.
 
+Since November 2026 the Pi 500 series also carries `t3k_embedded`, the generated
+Cortex-A76 engines. Same machine, same capture, 64-frame blocks, GCC 15.2 on
+Ubuntu 26.04:
+
+| | `a2_fast` | `a2_planar` | `t3k_embedded` | |
+|---|---:|---:|---:|---:|
+| A2 standard | 10.69% | 4.94% | **4.07%** | 2.63x |
+| A2 nano | 2.51% | 1.05% | **0.87%** | 2.89x |
+
+`a2_fast` at 10.69% and `a2_planar` at 4.94% reproduce the GCC 13 / Ubuntu
+24.04 numbers above (10.7% and 5.02%), which is the control that says the
+compiler and OS upgrade did not fork the history — but the compiler is part of
+the build configuration and Bencher's testbed dimension cannot carry it, so it
+is recorded here. `t3k_embedded` is bit-identical to `a2_fast` on A2 nano and
+136 dB below signal on A2 standard. [T3K-PATH.md](T3K-PATH.md) has the parity,
+the flags and the comparison with the engine's own numbers.
+
 The Pi's profile is not the Mac's. A2 nano wins far more there (2.94x against
 2.00x) while A2 standard wins rather less (2.13x against 2.47x). Two different
 machines, and only one of them was available to the person who wrote the

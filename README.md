@@ -178,7 +178,9 @@ is not a meaningful flag, so the Xcode CLI's line-up is unchanged:
 | A2 nano (3 ch) | 2.00x | 2.94x |
 
 The planar kernels are bit-identical to `a2_fast` in every case; `t3k_embedded`
-is bit-identical on A2 nano and 136 dB below signal on A2 standard. Results are
+is bit-identical on A2 nano and 136 dB below signal on A2 standard. On the Pi
+500 it measures 4.07% and 0.87% of a core on the two submodels — 2.63x and
+2.89x against `a2_fast`, and about 1.21x against `a2_planar`. Results are
 tracked over time with Bencher, one testbed per machine. See
 [BENCHMARKING.md](BENCHMARKING.md).
 
